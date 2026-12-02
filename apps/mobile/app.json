@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Stacks",
+    "slug": "stacks-poker-tracker",
+    "scheme": "stacks",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": { "supportsTablet": false, "bundleIdentifier": "com.example.stacks" },
+    "android": { "package": "com.example.stacks" },
+    "plugins": ["expo-router"],
+    "experiments": { "typedRoutes": false }
+  }
+}

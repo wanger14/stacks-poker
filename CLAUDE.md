@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+Guidance for Claude Code (and humans) working in this repo. The full product spec is `docs/SPEC.md`; the build plan is `docs/PLAN.md`.
+
+## What this is
+A ledger, stats and social app for home poker games (working name **Stacks**, set in `apps/mobile/src/config.ts` + `app.json`).
+It NEVER holds, moves or processes money, never takes a rake, has no wagering, chips for sale or prizes.
+
+## Stack
+- `apps/mobile`: Expo SDK 58, React Native 0.88, TypeScript, Expo Router (file-based routes in `app/`).
+- `packages/core`: pure TypeScript domain logic: money, ledger, verification, anti-gaming flags, settlement, stats, scores, rankings, hand evaluator, demo data. **No React Native imports, no network, no `Date.now()` inside logic** (pass `now` in).
+- `supabase/`: SQL migrations (schema + RLS), tests, later Edge Functions and seed.
+- Package manager: pnpm workspaces (`node-linker=hoisted` for React Native).
+
+## Commands
+```bash
+pnpm install                         # once
+pnpm check                           # typecheck + lint + tests, all packages
+pnpm --filter @poker/core test       # core unit tests
+pnpm --filter @poker/core test:coverage
+pnpm test:db                         # apply migrations to a throwaway Postgres + run RLS tests
+pnpm --filter @poker/mobile start    # Expo dev server; scan QR with Expo Go
+```
+
+## Non-negotiable rules
+- **Money is integer cents** (`number` in TS, `BIGINT` in Postgres) + ISO currency code. Never floats, never `parseFloat`. Use `parseMoney`, `formatMoney`, `splitEvenly` from core.
+- Never mix currencies inside one game.
+- **Ledger is append-only.** Edits are correction rows (`correctsEntryId` / `corrects_entry_id` pointing at the ORIGINAL row). Enforced by a DB trigger.
+- Discrepancies are never fixed silently: the user picks split / assign / fix.
+- Scores and leaderboards are recomputed deterministically from verified ledger data. Snapshots are a cache.
+- Only VERIFIED games count toward anything other people can see.
+- RLS on every table; privacy is enforced in the database.
+- **Never commit secrets.** Use `.env` (see `.env.example`). The service role key never ships in the app.
+- Tests first for anything touching money, settlement, scores or rankings.
+- No "you're due", no notifications that push play after a loss, never encourage chasing or raising stakes.
+- Don't use Whoop's name, logos, colours or wording.
+- Ask before adding a paid service or a major dependency.
+
+## Conventions
+- TypeScript strict + `noUncheckedIndexedAccess`.
+- Core functions are pure and return plain data with human-readable `reason`/`message` strings for the "Why?" screens.
+- Score weights/thresholds live ONLY in `packages/core/src/scores/config.ts`.
+- UI: colour states are always paired with an icon and text (`StatePill`). Every pressable has an `accessibilityLabel`. Live screen tap targets >= 64 px.
+- Commits: one per phase or logical step, imperative subject line; update `CHANGELOG.md` each phase.
