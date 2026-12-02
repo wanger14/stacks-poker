@@ -36,11 +36,18 @@ The same `packages/core` code runs on the phone (instant previews, offline) and 
 - Done early (because they're pure logic and tests-first): ledger, verification, anti-gaming, settlement, stats, scores, rankings, hand evaluator, demo data. 97 tests, ~99% statement coverage.
 - Remaining: create the Supabase project and link it (`supabase init && supabase link`), add EAS config (`eas build:configure`).
 
-### Phase 2: Accounts, profiles, privacy, friends, guests ⬜
-- Supabase Auth (Apple, Google, email magic link); onboarding with age gate (19+ CA, by-state US), username, home currency, region.
-- Privacy settings screen; friends by username, invite link, QR, opt-in contact match; block/report.
-- Guest claim flow (both sides confirm) via `guest_claims`.
-- Accept: RLS tests cover friend visibility; RN Testing Library tests for onboarding.
+### Phase 2: Accounts, profiles, privacy, friends, guests 🟡 (built; needs testing on a real Supabase project)
+- ✅ Auth: email 6-digit code (works in Expo Go), Google via Supabase OAuth, Apple (iOS). Demo mode when no keys.
+- ✅ Onboarding: region, date of birth, age gate (19+ Canada, 21+ US; checked in the app AND by the server), username with live
+  availability, display name, currency. Birth date is stored in an owner-only table.
+- ✅ Profile, privacy settings (server-enforced), friends (search, request, accept/decline, auto-accept when both ask, remove, block,
+  report), invite link + QR (deep link `add/<username>`), export my data, delete account.
+- ✅ Guest claims (server): host offers or member self-claims; merges every same-name guest row in that room after BOTH confirm;
+  confirm UI on Profile. Starting a claim from a game's player list comes with Phase 4, when games are saved.
+- ✅ Tests: 27 core tests (age, usernames, links), Phase 2 DB tests (onboarding, friends, blocks, claims, export, anon access),
+  9 UI tests (onboarding, sign-in, friends).
+- ⬜ Deferred: contact matching (needs expo-contacts and a hashed-matching design for privacy; proposing for Phase 11),
+  avatar upload (moves to Phase 3 with Supabase Storage for chat images), editing username/region after onboarding.
 
 ### Phase 3: Rooms, chat, scheduling, feed ⬜
 - Room CRUD, roles, invite link/QR (`join_room(code)` RPC already exists).
@@ -85,9 +92,10 @@ The same `packages/core` code runs on the phone (instant previews, offline) and 
 ## Open questions for you
 1. **App name.** I used "Stacks" as a placeholder. Change it in `apps/mobile/src/config.ts` and `app.json`. Check trademarks before you commit to a name.
 2. **Who can enter ledger rows?** I allowed any room member (so players can log their own rebuys); the host still sees every edit. Should it be host/banker only?
-3. **Age gate.** 19+ everywhere in Canada except 18+ in Alberta, Manitoba and Quebec (their gambling age). Should the app just use 19+ everywhere for simplicity?
+3. **Age gate.** ~~Open~~ Went with the spec: 19+ across Canada, and 21+ across the US until per-state rules are reviewed. One-line change in `packages/core/src/accounts.ts` + `minimum_age()` in SQL.
 4. **Scores visibility default** is "friends". Room-mates who aren't friends can't see your Edge Score. OK, or should room-mates count?
 5. **Rooms with history can't be deleted** (it would erase friends' stats). They can be archived. OK?
 6. **Supabase plan.** Free tier is enough for the beta; Pro (~US$25/mo) needed for daily backups and no project pausing. Approve when you're ready.
 7. **Sentry / PostHog** both have free tiers; confirm before Phase 11.
 8. **Bank deep links.** None of the Canadian banks publicly document a URL scheme. Plan: test schemes on real devices in Phase 5 and only ship verified ones; otherwise "Open my bank" falls back to the app store/share sheet (current behaviour).
+9. **Apple Sign-In** needs the Apple Developer Program (US$99/yr). Code is ready; turn it on before the App Store build. OK to wait?

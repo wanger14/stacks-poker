@@ -7,9 +7,9 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "ios": { "supportsTablet": false, "bundleIdentifier": "com.example.stacks" },
+    "ios": { "supportsTablet": false, "bundleIdentifier": "com.example.stacks", "usesAppleSignIn": true },
     "android": { "package": "com.example.stacks" },
-    "plugins": ["expo-router"],
+    "plugins": ["expo-router", "expo-apple-authentication", "expo-web-browser"],
     "experiments": { "typedRoutes": false }
   }
 }

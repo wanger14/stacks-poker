@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0 (2026-12-02): Phase 2, accounts and friends
+### Added
+- Sign-in: email 6-digit code, Google (Supabase OAuth), Apple (iOS). Auth-gated navigation; demo mode without keys.
+- Onboarding with age gate (19+ CA, 21+ US) checked in the app and again by the server; live username availability.
+- Profile, privacy settings, friends (search, requests, auto-accept, remove, block, report), invite link + QR, deep link `add/<username>`.
+- Export my data (JSON via share sheet) and delete account (anonymizes game history).
+- Guest-claim server flow (both sides confirm, merges same-name guest rows in the room) and confirm UI.
+- `packages/core/accounts.ts`: regions, age rules, username/display-name validation, invite link build/parse (27 tests).
+- Migration `…_phase2_accounts_friends.sql`: blocks table, friend/claim/onboarding/export RPCs, tighter policies.
+- UI tests with React Native Testing Library + jest-expo (9 tests). DB test runner now runs each test file in a fresh database.
+
+### Fixed
+- Either person in a friendship could rewrite the row directly (e.g. un-block themselves). All friend writes now go through RPCs.
+- Repeat friend requests sent duplicate notifications.
+- Users could insert their own profile (skipping the server-side age check) or change their username directly.
+
+### Known limitations
+- Not yet run against a real Supabase project (no project/credentials in this environment). Follow README "Set up accounts".
+- No contact matching or avatar upload yet (see PLAN.md).
+
 ## 0.1.0 (2026-12-02): Phase 0 + Phase 1, plus core engines
 ### Added
 - Plan, CLAUDE.md, screen list, App Store notes, future notes.

@@ -15,3 +15,4 @@ export * from "./scores/bankroll";
 export * from "./poker/evaluator";
 export * from "./poker/handRankings";
 export * from "./demo";
+export * from "./accounts";

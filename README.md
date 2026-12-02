@@ -16,10 +16,24 @@ It's a ledger, stats and social app only: it never holds or moves money.
    ```
 3. Scan the QR code with your phone camera (iOS) or Expo Go (Android). Phone and computer must be on the same Wi-Fi.
 
-The app currently runs on generated demo data, so every screen has something to show.
+Without Supabase keys the app runs in **demo mode** on generated sample data, so every screen has something to show.
+
+## Set up accounts (Supabase, free tier)
+1. Create a project at supabase.com (pick the Canada region). Save the database password somewhere safe.
+2. **Create the tables:** in the dashboard open *SQL Editor* and run each file in `supabase/migrations/` **in filename order** (copy, paste, Run).
+   (If you install the Supabase CLI later: `supabase link` then `supabase db push` does the same.)
+3. **Keys:** *Project Settings → API*. Copy `apps/mobile/.env.example` to `apps/mobile/.env` and fill in the Project URL and the `anon` key.
+   Never put the `service_role` key in the app.
+4. **Email sign-in code:** *Authentication → Emails → Templates → Magic Link*: make sure the body contains `{{ .Token }}`
+   (e.g. "Your code is {{ .Token }}"). The app asks for the 6-digit code, which works in Expo Go without deep-link setup.
+5. **Redirect URLs** (for Google): *Authentication → URL Configuration → Redirect URLs*: add `stacks://**` and `exp://**`.
+6. **Google (optional, free):** create an OAuth client (type *Web application*) in Google Cloud Console, then paste its client ID and secret
+   into *Authentication → Providers → Google*. Add the callback URL Supabase shows you to the Google client.
+7. **Apple (optional, needs the US$99/yr Apple Developer Program):** set up later, before the App Store build. Not needed for the beta.
+8. Restart the dev server (`pnpm --filter @poker/mobile start`). You'll get the sign-in screen, then onboarding.
 
 ## Checks
 ```bash
-pnpm check     # typecheck + lint + unit tests
+pnpm check     # typecheck + lint + unit tests (core) + UI tests (mobile)
 pnpm test:db   # database schema + security tests (needs Postgres 15+ installed locally)
 ```

@@ -64,3 +64,22 @@ export const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.lg, paddingBottom: 48 },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
 });
+
+/** Selectable pill. Used for pickers (region, visibility, etc.). */
+export function Chip({ label, on, onPress, accessibilityLabel }: { label: string; on: boolean; onPress: () => void; accessibilityLabel?: string }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={accessibilityLabel ?? label}
+      style={{ backgroundColor: on ? colors.accent : colors.cardAlt, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 999 }}
+    >
+      <Text style={{ color: on ? "#0B0D10" : colors.text, fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export const inputStyle = {
+  backgroundColor: colors.cardAlt, color: colors.text, borderRadius: radius.sm, padding: space.md, fontSize: 17, borderWidth: 1, borderColor: colors.border,
+} as const;

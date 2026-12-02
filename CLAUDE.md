@@ -18,7 +18,8 @@ pnpm install                         # once
 pnpm check                           # typecheck + lint + tests, all packages
 pnpm --filter @poker/core test       # core unit tests
 pnpm --filter @poker/core test:coverage
-pnpm test:db                         # apply migrations to a throwaway Postgres + run RLS tests
+pnpm test:db                         # apply migrations to a throwaway Postgres + run every supabase/tests/*_test.sql
+pnpm --filter @poker/mobile test     # React Native Testing Library (jest-expo); v14 APIs are async: await render/fireEvent
 pnpm --filter @poker/mobile start    # Expo dev server; scan QR with Expo Go
 ```
 
@@ -30,6 +31,10 @@ pnpm --filter @poker/mobile start    # Expo dev server; scan QR with Expo Go
 - Scores and leaderboards are recomputed deterministically from verified ledger data. Snapshots are a cache.
 - Only VERIFIED games count toward anything other people can see.
 - RLS on every table; privacy is enforced in the database.
+- Multi-step or rule-bearing writes (onboarding, friends, blocks, guest claims) go through security-definer RPCs; don't add direct
+  insert/update policies for them. Rules that exist in both TS and SQL (age gate, username) must stay in sync and are tested on both sides.
+- Screens talk to Supabase only through `apps/mobile/src/lib/api.ts` (tests mock that module).
+- Without `EXPO_PUBLIC_SUPABASE_*` keys the app runs in demo mode; keep demo mode working.
 - **Never commit secrets.** Use `.env` (see `.env.example`). The service role key never ships in the app.
 - Tests first for anything touching money, settlement, scores or rankings.
 - No "you're due", no notifications that push play after a loss, never encourage chasing or raising stakes.

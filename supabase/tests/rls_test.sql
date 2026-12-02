@@ -1,9 +1,5 @@
 -- RLS + ledger rule tests. Run with: supabase/tests/run-local.sh
 \set ON_ERROR_STOP on
-grant usage on schema public to authenticated;
-grant all on all tables in schema public to authenticated;
-grant all on all sequences in schema public to authenticated;
-grant execute on all functions in schema public to authenticated;
 
 -- Users: maya, leo, sam share a room. zed is an outsider.
 insert into auth.users (id) values
@@ -110,9 +106,9 @@ do $$ begin
   assert (select count(*) from privacy_settings) = 1, 'only own privacy row';
 end $$;
 
-insert into friendships (requester_id, addressee_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000a');
+select send_friend_request('maya');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
-update friendships set status = 'accepted' where addressee_id = auth.uid();
+select respond_friend_request('00000000-0000-0000-0000-00000000000b', true);
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
 do $$ begin assert (select count(*) from score_snapshots) = 1, 'friend should see scores'; end $$;
 
@@ -142,4 +138,4 @@ do $$ begin
   exception when foreign_key_violation then null; end;
 end $$;
 
-\echo 'ALL RLS TESTS PASSED'
+

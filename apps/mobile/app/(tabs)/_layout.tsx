@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
-import type { ColorValue } from "react-native";
+import { Link, Tabs } from "expo-router";
+import { Pressable, type ColorValue } from "react-native";
 import { colors } from "../../src/theme";
 
 const icon = (name: keyof typeof Ionicons.glyphMap) => ({ color, size }: { color: ColorValue; size: number }) => <Ionicons name={name} color={color as string} size={size} />;
@@ -15,6 +15,13 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
         sceneStyle: { backgroundColor: colors.bg },
+        headerRight: () => (
+          <Link href="/profile" asChild>
+            <Pressable accessibilityRole="button" accessibilityLabel="Profile and settings" hitSlop={12} style={{ marginRight: 16 }}>
+              <Ionicons name="person-circle-outline" size={28} color={colors.text} />
+            </Pressable>
+          </Link>
+        ),
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home", tabBarIcon: icon("pulse") }} />

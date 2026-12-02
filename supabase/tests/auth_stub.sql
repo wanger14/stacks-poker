@@ -10,3 +10,9 @@ create or replace function auth.uid() returns uuid language sql stable as $$
 $$;
 grant usage on schema auth to authenticated, anon;
 grant execute on function auth.uid() to authenticated, anon;
+
+-- Mimic Supabase's default privileges: API roles get table/function access, and RLS decides rows.
+grant usage on schema public to authenticated, anon;
+alter default privileges in schema public grant all on tables to authenticated, anon;
+alter default privileges in schema public grant all on sequences to authenticated, anon;
+alter default privileges in schema public grant execute on functions to authenticated, anon;
