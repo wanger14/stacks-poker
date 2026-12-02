@@ -9,3 +9,7 @@ coverage/
 ios/
 android/
 .DS_Store
+
+# Claude artifact build output
+apps/claude/.build/
+apps/claude/dist/

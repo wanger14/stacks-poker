@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0: Claude Artifact version
+- `apps/claude`: single-page Stacks for claude.ai using Artifact `db` + `user` capabilities: live game ledger (append-only with corrections), gap split/assign, fewest-payments or banker settle with Interac copy helpers, per-player confirm and verification, Edge Score/Form/Grade/Tilt, opt-in leaderboard, hand quiz and rankings.
+
 ## 0.2.0 (2026-12-02): Phase 2, accounts and friends
 ### Added
 - Sign-in: email 6-digit code, Google (Supabase OAuth), Apple (iOS). Auth-gated navigation; demo mode without keys.

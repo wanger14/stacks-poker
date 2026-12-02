@@ -37,3 +37,14 @@ Without Supabase keys the app runs in **demo mode** on generated sample data, so
 pnpm check     # typecheck + lint + unit tests (core) + UI tests (mobile)
 pnpm test:db   # database schema + security tests (needs Postgres 15+ installed locally)
 ```
+
+## Use it in Claude now (no Supabase needed)
+
+`apps/claude` is a one-page version of Stacks that runs as a claude.ai Artifact. Claude's shared database stands in for Supabase,
+and Claude accounts are the logins. It reuses `packages/core` unchanged: it's bundled with Vite and inlined into the page.
+
+```bash
+node apps/claude/build.mjs   # writes apps/claude/dist/stacks.html
+```
+
+One artifact = one home-game group. Everyone you share it with (Contributor access) can log games, confirm and settle up.
