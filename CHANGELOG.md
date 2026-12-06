@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 (2026-12-06): Web app with accounts, payments hub, poker school and trainer
+### Added
+- `apps/web`: installable web app (PWA) with a Node server and SQLite (`node:sqlite`, no new runtime dependencies).
+  - Accounts with email + username + password only (scrypt hashes, hashed session tokens in HttpOnly cookies, login/sign-up rate limits,
+    CSRF header + Origin checks, strict CSP). Change password, export data, delete account (game history kept anonymized).
+  - Launch page; everything else needs a login. Invite links survive sign-up.
+  - Groups, live games, append-only ledger enforced by SQLite triggers, gap split/assign, three settle modes (fewest, banker, group tab),
+    confirmations and verification, opt-in leaderboard, notifications, live refresh by polling.
+  - Pay hub: multiple payment methods per person, copy fields and profile links built per method, mark sent / got it / undo,
+    rate-limited reminders, group tab that carries balances across games, median time to pay.
+  - Poker school: 15 lessons for complete beginners (hand rankings, how a hand plays, betting, positions, limits, showdown, kickers,
+    side pots, starting hands, outs and odds, bluffing, etiquette, running a home game, other variants), quizzes and a glossary.
+  - Trainer: drills (best hand, who wins, outs, pot odds, preflop, side pots) and a practice table vs three bot styles with a coach.
+- `packages/core`: `poker/equity` (seeded RNG, Monte Carlo equity, Chen score, preflop advice, pot odds), `poker/table`
+  (full No-Limit Hold'em engine with side pots), `poker/coach` (advice, grading, bots, drills), `payments` (methods, handles, links, tab balances,
+  password rules). 35 new tests. 17 API tests for the web server.
+
 ## 0.3.0: Claude Artifact version
 - `apps/claude`: single-page Stacks for claude.ai using Artifact `db` + `user` capabilities: live game ledger (append-only with corrections), gap split/assign, fewest-payments or banker settle with Interac copy helpers, per-player confirm and verification, Edge Score/Form/Grade/Tilt, opt-in leaderboard, hand quiz and rankings.
 

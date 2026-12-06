@@ -13,3 +13,7 @@ android/
 # Claude artifact build output
 apps/claude/.build/
 apps/claude/dist/
+
+# Web app build output and local database
+apps/web/dist/
+apps/web/data/

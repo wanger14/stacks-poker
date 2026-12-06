@@ -1,0 +1,25 @@
+{
+  "name": "@poker/web",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build --config vite.server.config.ts",
+    "start": "node --disable-warning=ExperimentalWarning dist/server.mjs",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint server src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@poker/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "*",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "*",
+    "vitest": "^4.1.12"
+  }
+}

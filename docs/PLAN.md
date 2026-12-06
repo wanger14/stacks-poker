@@ -49,6 +49,10 @@ The same `packages/core` code runs on the phone (instant previews, offline) and 
 - ⬜ Deferred: contact matching (needs expo-contacts and a hashed-matching design for privacy; proposing for Phase 11),
   avatar upload (moves to Phase 3 with Supabase Storage for chat images), editing username/region after onboarding.
 
+### Web app (0.4.0) ✅
+Installable web app in `apps/web` with its own accounts (email, username, password), groups, live games, Pay hub with group tab,
+poker school (15 lessons) and trainer (drills + practice table with coach). Stands in for Supabase until the mobile backend is live.
+
 ### Phase 3: Rooms, chat, scheduling, feed ⬜
 - Room CRUD, roles, invite link/QR (`join_room(code)` RPC already exists).
 - Realtime chat with system messages; scheduling + RSVP + waitlist + calendar export; feed cards.

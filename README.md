@@ -7,6 +7,30 @@ It's a ledger, stats and social app only: it never holds or moves money.
 - Build plan & open questions: [`docs/PLAN.md`](docs/PLAN.md)
 - Conventions: [`CLAUDE.md`](CLAUDE.md)
 
+## Run the web app (accounts, games, payments, lessons, trainer)
+
+`apps/web` is a full installable web app with its own small Node server and a SQLite file. No outside services are needed.
+Accounts need only an email, a username and a password.
+
+```bash
+pnpm install
+pnpm --filter @poker/web build
+pnpm --filter @poker/web start          # http://localhost:8787
+```
+
+For development, run `pnpm --filter @poker/web exec node --disable-warning=ExperimentalWarning dist/server.mjs` in one terminal
+and `pnpm --filter @poker/web dev` in another (Vite proxies `/api` to port 8787).
+Settings (see `apps/web/.env.example`): `PORT`, `STACKS_DB` (database file), `NODE_ENV=production` (secure cookies, needs HTTPS),
+`TRUST_PROXY=1` (behind a reverse proxy). Needs Node 22.5+ (built-in `node:sqlite`).
+
+What's in it:
+- Launch page with sign-up / log-in; nothing else is reachable while signed out. Passwords are hashed with scrypt; sessions are HttpOnly cookies.
+- Groups with invite links, live games (buy-ins, rebuys, cash-out by amount or chip count, undo by correction, gap split/assign), confirmations and verification.
+- Pay: per-person payment methods (Interac e-Transfer, PayPal.me, Wise, Cash App, Venmo, Zelle, cash) with copy-ready amount and memo,
+  "I sent it" / "Got it", reminders (1 a day, 3 max), a running group tab, and time-to-pay stats. Stacks never moves money.
+- Poker school: 15 beginner lessons with quizzes, plus a 46-word glossary.
+- Trainer: six scenario drills and a practice table against three bot styles, with a coach that shows equity vs pot odds and grades each decision.
+
 ## Run it on your phone
 1. Install Node 22+, pnpm (`npm i -g pnpm`), and the **Expo Go** app on your phone.
 2. In this folder:
@@ -34,7 +58,7 @@ Without Supabase keys the app runs in **demo mode** on generated sample data, so
 
 ## Checks
 ```bash
-pnpm check     # typecheck + lint + unit tests (core) + UI tests (mobile)
+pnpm check     # typecheck + lint + unit tests (core) + UI tests (mobile) + API tests (web)
 pnpm test:db   # database schema + security tests (needs Postgres 15+ installed locally)
 ```
 

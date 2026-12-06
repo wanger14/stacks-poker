@@ -16,3 +16,7 @@ export * from "./poker/evaluator";
 export * from "./poker/handRankings";
 export * from "./demo";
 export * from "./accounts";
+export * from "./poker/equity";
+export * from "./poker/table";
+export * from "./poker/coach";
+export * from "./payments";
