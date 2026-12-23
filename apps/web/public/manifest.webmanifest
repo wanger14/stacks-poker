@@ -1,0 +1,10 @@
+{
+  "name": "Stacks",
+  "short_name": "Stacks",
+  "description": "Home poker ledger, settle-up and poker school. Never moves money.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1218",
+  "theme_color": "#1f5c44",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

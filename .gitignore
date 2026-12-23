@@ -1,0 +1,19 @@
+node_modules/
+.expo/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+ios/
+android/
+.DS_Store
+
+# Claude artifact build output
+apps/claude/.build/
+apps/claude/dist/
+
+# Web app build output and local database
+apps/web/dist/
+apps/web/data/

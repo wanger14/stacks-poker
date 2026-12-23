@@ -1,0 +1,930 @@
+<title>Stacks</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f4f2ec;--surface:#ffffff;--surface-2:#ece8de;--line:#d9d3c4;--text:#1d1f24;--muted:#5d6068;
+  --accent:#a8641a;--accent-ink:#ffffff;--accent-soft:#f3e3cc;
+  --good:#1f7a4a;--good-soft:#dcf0e3;--warn:#8a6100;--warn-soft:#f6ecc8;--bad:#b3261e;--bad-soft:#f8dcd9;
+  --felt:#1f5c44;--card-red:#c0322b;--card-black:#1d1f24;--shadow:0 1px 2px rgba(0,0,0,.06);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1218;--surface:#181c24;--surface-2:#212733;--line:#2e3543;--text:#eceef2;--muted:#9aa1ae;
+    --accent:#e9a54b;--accent-ink:#1a1206;--accent-soft:#3a2a14;
+    --good:#5cc98a;--good-soft:#16301f;--warn:#e6c35a;--warn-soft:#332a10;--bad:#f07c72;--bad-soft:#3a1714;
+    --felt:#173f30;--card-red:#c0322b;--card-black:#1d1f24;--shadow:none;color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1218;--surface:#181c24;--surface-2:#212733;--line:#2e3543;--text:#eceef2;--muted:#9aa1ae;
+  --accent:#e9a54b;--accent-ink:#1a1206;--accent-soft:#3a2a14;
+  --good:#5cc98a;--good-soft:#16301f;--warn:#e6c35a;--warn-soft:#332a10;--bad:#f07c72;--bad-soft:#3a1714;
+  --felt:#173f30;--card-red:#c0322b;--card-black:#1d1f24;--shadow:none;color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+#app{max-width:760px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 96px max(16px,env(safe-area-inset-left,0px))}
+header.top{display:flex;align-items:center;gap:10px;padding:6px 0 12px}
+.logo{width:30px;height:30px;border-radius:8px;background:var(--felt);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px}
+header.top h1{font-size:19px;margin:0;letter-spacing:-.01em}
+header.top .sub{color:var(--muted);font-size:13px;margin-left:auto;text-align:right}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center;padding:4px max(8px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+nav.tabs a{flex:1;max-width:130px;text-align:center;padding:8px 2px;color:var(--muted);text-decoration:none;font-size:12px;font-weight:600;border-radius:10px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav.tabs a .ico{font-size:18px;line-height:1}
+nav.tabs a[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
+h2{font-size:17px;margin:22px 0 8px;letter-spacing:-.01em}
+h3{font-size:15px;margin:0 0 6px}
+p{margin:6px 0}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;box-shadow:var(--shadow)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.grow{flex:1;min-width:0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats3 .v{font-size:16px}
+.stat{background:var(--surface-2);border-radius:10px;padding:10px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--surface-2);color:var(--text);border-radius:10px;padding:9px 14px;min-height:42px;cursor:pointer}
+button:hover{filter:brightness(.97)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.big{min-height:64px;min-width:64px;font-size:16px}
+button.ghost{background:transparent}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-height:42px;width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+label.field{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.pill.good{background:var(--good-soft);color:var(--good)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.neutral{background:var(--surface-2);color:var(--muted)}
+.chip{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--surface-2);color:var(--muted)}
+.player{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.player:first-child{border-top:0}
+.avatar{width:34px;height:34px;border-radius:50%;flex:none;object-fit:cover;background:var(--surface-2)}
+.avatar.guest{display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
+td.r,th.r{text-align:right}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:10px;padding:3px;gap:3px}
+.seg button{border:0;background:transparent;min-height:36px;padding:6px 12px}
+.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--shadow);color:var(--accent)}
+.ring{position:relative;width:132px;height:132px;flex:none}
+.ring svg{transform:rotate(-90deg)}
+.ring .center{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.ring .center b{font-size:34px;line-height:1;display:block}
+.bar{height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.cards{display:flex;gap:4px;flex-wrap:wrap}
+.pc{width:34px;height:48px;border-radius:6px;background:#fff;border:1px solid #c9c9c9;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:14px;line-height:1.05;color:var(--card-black)}
+.pc.red{color:var(--card-red)}
+.pc.lg{width:44px;height:62px;font-size:17px}
+.felt{background:var(--felt);border-radius:14px;padding:14px;color:#fff}
+.hand{border:2px solid transparent;border-radius:12px;padding:10px;background:var(--surface-2);cursor:pointer;text-align:left;color:var(--text);width:100%}
+.hand[aria-pressed="true"]{border-color:var(--accent)}
+.hand:disabled{opacity:1;cursor:default}
+.hand.win{border-color:var(--good);background:var(--good-soft)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom,0px));background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:10;max-width:calc(100% - 32px);box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.toast.bad{background:var(--bad);color:#fff}
+.banner{border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}
+.banner.info{background:var(--accent-soft)}
+.banner.warn{background:var(--warn-soft)}
+.banner.bad{background:var(--bad-soft)}
+details summary{cursor:pointer;font-weight:600;padding:4px 0}
+ul.clean{list-style:none;padding:0;margin:0}
+ul.clean li{padding:6px 0;border-top:1px solid var(--line)}
+ul.clean li:first-child{border-top:0}
+.empty{text-align:center;padding:26px 10px}
+.empty .big{font-size:38px}
+a{color:var(--accent)}
+@media (max-width:480px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.ring{width:112px;height:112px}}
+</style>
+
+<div id="app"><p class="muted">Loading Stacks…</p></div>
+
+<script>/*CORE*/</script>
+<script>
+(() => {
+"use strict";
+const P = window.PokerCore;
+const APP_NAME = "Stacks";
+const app = document.getElementById("app");
+
+// ---------------------------------------------------------------- state
+const S = {
+  db: null, user: null, myId: null, canWrite: null, ready: false, noDb: false,
+  games: [], members: {}, loaded: { games: false, members: false }, stale: false, fatal: null,
+  open: null, // { id, entries:[], confirms:{}, payments:[], unsubs:[], loaded:false }
+  profiles: {}, profileKey: "",
+  ui: { drafts: {}, cashOut: {}, toast: null, quiz: null, board: "edge", newGame: null, settleMode: "fewest", bankerId: "" },
+};
+
+// ---------------------------------------------------------------- helpers
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === "class") el.className = v;
+    else if (k === "key") el.dataset.key = v;
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else if (k === "style") el.style.cssText = v;
+    else if (v === true) el.setAttribute(k, "");
+    else el.setAttribute(k, String(v));
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+const fm = (c, cur) => P.formatMoney(Math.round(c), cur || "CAD");
+const fs = (c, cur) => P.formatSigned(Math.round(c), cur || "CAD");
+const signClass = (c) => (c > 0 ? "pos" : c < 0 ? "neg" : "");
+const nowIso = () => new Date().toISOString();
+const rid = (p) => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const hoursBetween = (a, b) => Math.max(0, (Date.parse(b) - Date.parse(a)) / 36e5);
+const fmtHours = (x) => (x < 1 ? Math.round(x * 60) + " min" : (Math.round(x * 10) / 10) + " h");
+const fmtDate = (iso) => new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
+function pill(kind, icon, text) { return h("span", { class: "pill " + kind }, h("span", { "aria-hidden": "true" }, icon), text); }
+function draft(key, fallback = "") { return key in S.ui.drafts ? S.ui.drafts[key] : fallback; }
+function input(key, props = {}, fallback = "") {
+  return h("input", { key, value: draft(key, fallback), oninput: (e) => { S.ui.drafts[key] = e.target.value; }, ...props });
+}
+function toast(msg, kind) {
+  S.ui.toast = { msg, kind, t: Date.now() };
+  render();
+  const t = S.ui.toast.t;
+  setTimeout(() => { if (S.ui.toast && S.ui.toast.t === t) { S.ui.toast = null; render(); } }, 3200);
+}
+function errText(e) {
+  if (!e) return "Something went wrong.";
+  if (e.code === "quota_exceeded") return "This group's storage is full. Delete old games to make room.";
+  if (e.code === "resource_exhausted") return "Too many changes at once. Wait a moment and try again.";
+  if (e.code === "revoked" || e.code === "not_granted") return "You can't change this group. Ask the owner for Contributor access.";
+  if (e.code === "unavailable") return "Couldn't reach the shared data. Try again.";
+  if (e.code === "invalid_argument") return "Couldn't save that (you may have view-only access).";
+  return e.message || String(e);
+}
+let busy = false;
+async function act(fn, ok) {
+  if (busy) return;
+  busy = true;
+  try { await fn(); if (ok) toast(ok); }
+  catch (e) { toast(errText(e), "bad"); }
+  finally { busy = false; render(); }
+}
+async function copy(text, what) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.append(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    ta.remove();
+  }
+  toast(ok ? `Copied ${what}` : `Couldn't copy. Select it and copy by hand: ${text}`, ok ? undefined : "bad");
+}
+
+// ---------------------------------------------------------------- people
+function playerName(g, pid) {
+  const p = g && g.players.find((x) => x.pid === pid);
+  if (p && p.guestName) return p.guestName;
+  return personName(p ? p.uid : pid);
+}
+function personName(uid) {
+  if (!uid) return "Someone";
+  const pr = S.profiles[uid];
+  const base = (pr && pr.name) || "Player";
+  return uid === S.myId ? (pr && pr.name ? pr.name + " (you)" : "You") : base;
+}
+function avatar(g, pid) {
+  const p = g && g.players.find((x) => x.pid === pid);
+  if (p && p.guestName) return h("span", { class: "avatar guest", "aria-hidden": "true" }, p.guestName.slice(0, 1).toUpperCase());
+  const uid = p ? p.uid : pid;
+  const pr = S.profiles[uid];
+  return pr && pr.avatarUrl ? h("img", { class: "avatar", src: pr.avatarUrl, alt: "" }) : h("span", { class: "avatar", "aria-hidden": "true" });
+}
+async function refreshProfiles() {
+  if (!S.user) return;
+  const ids = new Set(Object.keys(S.members));
+  if (S.myId) ids.add(S.myId);
+  for (const g of S.games) for (const p of g.players || []) if (p.uid) ids.add(p.uid);
+  const list = [...ids];
+  if (!list.length) return;
+  const res = await S.user.profiles(list);
+  const next = {};
+  for (const id of list) { const p = res[id]; if (p) next[id] = { name: p.name || "", avatarUrl: p.avatarUrl || "", guest: !!p.guest }; }
+  const key = JSON.stringify(next);
+  if (key !== S.profileKey) { S.profileKey = key; S.profiles = next; render(); }
+}
+
+// ---------------------------------------------------------------- game maths (all from packages/core)
+function gameEntries(id) { return S.open && S.open.id === id ? S.open.entries : []; }
+function gamePlayersForVerify(g, entries) {
+  const live = P.effectiveEntries(entries);
+  return g.players.map((p) => {
+    const out = live.find((e) => e.playerId === p.pid && e.kind === "cash_out");
+    return { playerId: p.pid, isGuest: !p.uid, joinedAt: p.joinedAt, leftAt: out ? out.createdAt : undefined };
+  });
+}
+function liveTotals(g, entries) { return P.playerTotals(entries, g.players.map((p) => p.pid)); }
+function settlePlan(g, totals, mode, bankerId) {
+  const nets = totals.map((t) => ({ playerId: t.playerId, netCents: t.netCents }));
+  return mode === "banker" && bankerId ? P.settleWithBanker(nets, bankerId) : P.settleFewestPayments(nets);
+}
+function verification(g) {
+  if (!S.open || S.open.id !== g.id) return null;
+  return P.verifyGame({
+    startedAt: g.startedAt, endedAt: g.endedAt, defaultBuyInCents: g.defaultBuyInCents,
+    players: gamePlayersForVerify(g, S.open.entries), entries: S.open.entries, confirmations: S.open.confirms,
+  });
+}
+function sessionsFor(uid) {
+  const out = [];
+  for (const g of S.games) {
+    if (g.status !== "ended" || !g.results) continue;
+    const pl = g.players.find((p) => p.uid === uid);
+    if (!pl) continue;
+    const r = g.results[pl.pid];
+    if (!r) continue;
+    const conf = g.confirmedAt && g.confirmedAt[pl.pid];
+    out.push({
+      id: g.id + ":" + pl.pid, playerId: uid, gameId: g.id, startedAt: r.joinedAt, endedAt: r.leftAt || g.endedAt,
+      currency: g.currency, boughtInCents: r.inCents, cashedOutCents: r.outCents + r.adjCents, buyIns: r.buyIns,
+      bigBlindCents: g.bigBlindCents || undefined, verified: !!g.verified, source: "game",
+      confirmDelayHours: conf ? hoursBetween(g.endedAt, conf) : undefined,
+    });
+  }
+  return out.sort((a, b) => (a.endedAt < b.endedAt ? -1 : 1));
+}
+
+// ---------------------------------------------------------------- db wiring
+function sortGames() { S.games.sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)); }
+async function boot() {
+  const hasClaude = typeof window.claude === "object" && window.claude && typeof window.claude.use === "function";
+  const db = hasClaude ? await window.claude.use("db") : null;
+  const user = hasClaude ? await window.claude.use("user") : null;
+  S.user = user;
+  if (user) S.myId = await user.id();
+  if (!db) { S.noDb = true; S.ready = true; render(); return; }
+  S.db = db;
+  if (user) S.canWrite = await user.can("data.write");
+  S.ready = true;
+  render();
+  const timer = setTimeout(() => { if (!S.loaded.games || !S.loaded.members) { S.stale = true; render(); } }, 10000);
+  const settle = (which, snap) => {
+    if (!snap.metadata.fromCache) S.loaded[which] = true;
+    if (S.loaded.games && S.loaded.members) { clearTimeout(timer); S.stale = false; }
+  };
+  const fail = (e) => { clearTimeout(timer); S.fatal = errText(e); render(); };
+  db.collection("games").onSnapshot((snap) => {
+    S.games = snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, players: [], ...d.data() }));
+    sortGames(); settle("games", snap); render(); refreshProfiles();
+  }, fail);
+  db.collection("members").onSnapshot((snap) => {
+    const m = {};
+    for (const d of snap.docs) if (d.exists) m[d.id] = d.data();
+    S.members = m; settle("members", snap);
+    if (S.loaded.members && S.myId && !m[S.myId] && S.canWrite !== false) joinGroup();
+    render(); refreshProfiles();
+  }, fail);
+  window.addEventListener("hashchange", route);
+  route();
+}
+let joining = false;
+async function joinGroup() {
+  if (joining) return;
+  joining = true;
+  try { await S.db.doc("members/" + S.myId).set({ joinedAt: nowIso(), etransfer: "", onBoard: false }); } catch (_) { /* view-only: fine */ }
+}
+function openGame(id) {
+  if (S.open && S.open.id === id) return;
+  closeGame();
+  const o = { id, entries: [], confirms: {}, payments: [], unsubs: [], loaded: false };
+  S.open = o;
+  const base = S.db.doc("games/" + id);
+  o.unsubs.push(base.collection("entries").onSnapshot((snap) => {
+    o.entries = snap.docs.filter((d) => d.exists).map((d) => ({ ...d.data(), id: d.id }));
+    o.loaded = true; render();
+  }, (e) => toast(errText(e), "bad")));
+  o.unsubs.push(base.collection("confirms").onSnapshot((snap) => {
+    const c = {}; for (const d of snap.docs) if (d.exists) c[d.id] = d.data().at; o.confirms = c; render();
+  }, () => {}));
+  o.unsubs.push(base.collection("payments").onSnapshot((snap) => {
+    o.payments = snap.docs.filter((d) => d.exists).map((d) => ({ ...d.data(), id: d.id })).sort((a, b) => a.idx - b.idx); render();
+  }, () => {}));
+}
+function closeGame() { if (S.open) { S.open.unsubs.forEach((u) => u()); S.open = null; } }
+function route() {
+  const m = /^#\/game\/([\w.~:@+-]+)/.exec(location.hash);
+  if (m && S.db) openGame(m[1]); else closeGame();
+  render();
+  window.scrollTo(0, 0);
+}
+const gameRef = (id) => S.db.doc("games/" + id);
+const entriesOf = (id) => gameRef(id).collection("entries");
+
+// ---------------------------------------------------------------- writes
+async function logEntry(g, pid, kind, amountCents, extra = {}) {
+  const e = { id: rid("e"), playerId: pid, kind, amountCents, createdAt: nowIso(), createdBy: S.myId || "unknown", ...extra };
+  P.validateEntry(e, gameEntries(g.id));
+  const { id, ...body } = e;
+  if (body.correctsEntryId === undefined) delete body.correctsEntryId;
+  await entriesOf(g.id).doc(id).set(body);
+}
+async function createGame() {
+  const ng = S.ui.newGame;
+  const name = (draft("ng-name", defaultGameName())).trim() || defaultGameName();
+  const buyIn = P.parseMoney(draft("ng-buyin", "20"));
+  if (buyIn <= 0) throw new Error("Default buy-in must be more than $0.");
+  const bbStr = draft("ng-bb", "").trim();
+  const bb = bbStr ? P.parseMoney(bbStr) : 0;
+  const chipStr = draft("ng-chip", "").trim();
+  const chip = chipStr ? P.parseMoney(chipStr) : 0;
+  const start = nowIso();
+  const players = [];
+  for (const uid of ng.uids) players.push({ pid: uid, uid, guestName: null, joinedAt: start });
+  for (const gname of ng.guests) players.push({ pid: rid("g"), uid: null, guestName: gname, joinedAt: start });
+  if (players.length < 2) throw new Error("Add at least 2 players.");
+  const id = rid("game");
+  const g = { name: name.slice(0, 60), currency: draft("ng-cur", lastCurrency()), defaultBuyInCents: buyIn, bigBlindCents: bb, centsPerChip: chip,
+    status: "live", startedAt: start, endedAt: null, createdBy: S.myId, players, verified: false };
+  await gameRef(id).set(g);
+  if (ng.logBuyIns) {
+    await Promise.all(players.map((p, i) => entriesOf(id).doc(rid("e")).set({
+      playerId: p.pid, kind: "buy_in", amountCents: buyIn, createdAt: new Date(Date.parse(start) + i).toISOString(), createdBy: S.myId || "unknown" })));
+  }
+  S.ui.newGame = null;
+  ["ng-name", "ng-buyin", "ng-bb", "ng-chip", "ng-guest"].forEach((k) => delete S.ui.drafts[k]);
+  location.hash = "#/game/" + id;
+}
+async function addPlayer(g, uid, guestName) {
+  const p = { pid: uid || rid("g"), uid: uid || null, guestName: guestName || null, joinedAt: nowIso() };
+  if (uid && g.players.some((x) => x.uid === uid)) throw new Error("Already in this game.");
+  await gameRef(g.id).update({ players: [...g.players, p] });
+  await entriesOf(g.id).doc(rid("e")).set({ playerId: p.pid, kind: "buy_in", amountCents: g.defaultBuyInCents, createdAt: nowIso(), createdBy: S.myId || "unknown", note: "Late join" });
+}
+function lastBuyInEntry(g, pid) {
+  const live = P.effectiveEntries(S.open.entries).filter((e) => e.playerId === pid && (e.kind === "buy_in" || e.kind === "rebuy"));
+  return live.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).pop();
+}
+async function undoLast(g, pid) {
+  const last = lastBuyInEntry(g, pid);
+  if (!last) throw new Error("Nothing to undo.");
+  await logEntry(g, pid, last.kind, 0, { correctsEntryId: last.id, note: "Undone" });
+}
+async function cashOut(g, pid) {
+  const st = S.ui.cashOut[pid] || { mode: "dollars" };
+  const raw = draft("co-" + pid, "").trim();
+  if (!raw) throw new Error("Enter an amount.");
+  let cents;
+  if (st.mode === "chips") {
+    if (!/^\d+$/.test(raw)) throw new Error("Chips must be a whole number.");
+    cents = P.chipsToCents(Number(raw), g.centsPerChip);
+  } else cents = P.parseMoney(raw);
+  if (cents < 0) throw new Error("Cash-out can't be negative.");
+  const existing = P.effectiveEntries(S.open.entries).find((e) => e.playerId === pid && e.kind === "cash_out");
+  if (existing) await logEntry(g, pid, "cash_out", cents, { correctsEntryId: existing.id, note: "Edited cash-out" });
+  else await logEntry(g, pid, "cash_out", cents);
+  delete S.ui.cashOut[pid]; delete S.ui.drafts["co-" + pid];
+}
+async function resolveGap(g, how, assignee) {
+  const totals = liveTotals(g, S.open.entries);
+  const bal = P.checkBalance(totals);
+  const res = how === "assign" ? { type: "assign", playerId: assignee } : { type: "split_evenly", playerIds: g.players.map((p) => p.pid) };
+  const rows = P.resolveGap(bal.gapCents, res, { createdAt: nowIso(), createdBy: S.myId || "unknown", newId: () => rid("e") });
+  for (const r of rows) { const { id, ...body } = r; await entriesOf(g.id).doc(id).set(body); }
+}
+async function endGame(g) {
+  const entries = S.open.entries;
+  const totals = liveTotals(g, entries);
+  const bal = P.checkBalance(totals);
+  if (!bal.canFinalize) throw new Error("Every player needs a cash-out and the table must balance first.");
+  const mode = S.ui.settleMode;
+  const banker = mode === "banker" ? S.ui.bankerId || g.players[0].pid : "";
+  const plan = settlePlan(g, totals, mode, banker);
+  const endedAt = nowIso();
+  const vp = gamePlayersForVerify(g, entries);
+  const results = {};
+  for (const t of totals) {
+    const p = vp.find((x) => x.playerId === t.playerId);
+    results[t.playerId] = { inCents: t.boughtInCents, outCents: t.cashedOutCents, adjCents: t.adjustmentCents, buyIns: t.rebuys + 1,
+      joinedAt: p.joinedAt, leftAt: p.leftAt || endedAt };
+  }
+  await gameRef(g.id).update({ status: "ended", endedAt, results, settleMode: mode, bankerId: banker, confirmedAt: {}, verified: false });
+  await writePayments(g.id, plan);
+}
+async function writePayments(gameId, plan) {
+  const col = gameRef(gameId).collection("payments");
+  for (const old of S.open.payments) await col.doc(old.id).delete();
+  await Promise.all(plan.map((p, i) => col.doc("p" + i + "-" + rid("")).set({
+    idx: i, from: p.fromPlayerId, to: p.toPlayerId, amountCents: p.amountCents, status: "unpaid", sentAt: null, receivedAt: null })));
+}
+async function resettle(g) {
+  if (S.open.payments.some((p) => p.status !== "unpaid")) throw new Error("A payment is already in progress, so the plan is locked.");
+  const totals = Object.entries(g.results).map(([playerId, r]) => ({ playerId, netCents: r.outCents + r.adjCents - r.inCents }));
+  const mode = S.ui.settleMode;
+  const banker = mode === "banker" ? S.ui.bankerId || g.players[0].pid : "";
+  await gameRef(g.id).update({ settleMode: mode, bankerId: banker });
+  await writePayments(g.id, settlePlan(g, totals, mode, banker));
+}
+async function confirmMine(g) {
+  const at = nowIso();
+  await gameRef(g.id).collection("confirms").doc(S.myId).set({ at });
+  const confirms = { ...S.open.confirms, [S.myId]: at };
+  const res = P.verifyGame({ startedAt: g.startedAt, endedAt: g.endedAt, defaultBuyInCents: g.defaultBuyInCents,
+    players: gamePlayersForVerify(g, S.open.entries), entries: S.open.entries, confirmations: confirms });
+  await gameRef(g.id).update({ verified: res.verified, confirmedAt: confirms });
+}
+async function paymentAction(g, pay, action, actor) {
+  const status = P.nextPaymentStatus(pay.status, action, actor);
+  const patch = { status };
+  if (status === "marked_sent" && action === "mark_sent") patch.sentAt = nowIso();
+  if (status === "confirmed_received") patch.receivedAt = nowIso();
+  if (action === "undo" && status === "unpaid") patch.sentAt = null;
+  if (action === "undo" && status === "marked_sent") patch.receivedAt = null;
+  await gameRef(g.id).collection("payments").doc(pay.id).update(patch);
+}
+async function deleteGame(g) {
+  if (g.status === "ended") throw new Error("Finished games are kept so everyone's stats stay right.");
+  for (const e of S.open.entries) await entriesOf(g.id).doc(e.id).delete();
+  await gameRef(g.id).delete();
+  location.hash = "#/games";
+}
+
+// ---------------------------------------------------------------- small views
+function defaultGameName() { return "Game night " + new Date().toLocaleDateString("en-CA", { month: "short", day: "numeric" }); }
+function lastCurrency() { return (S.games[0] && S.games[0].currency) || "CAD"; }
+function readOnlyBanner() {
+  if (S.noDb) return h("div", { class: "banner warn" }, "Shared data isn't available in this view. Open this page in Claude while signed in to track games. Learn still works.");
+  if (S.fatal) return h("div", { class: "banner bad" }, S.fatal);
+  const kids = [];
+  if (S.stale) kids.push(h("div", { class: "banner warn" }, "Can't reach the shared data yet. What you see may be out of date."));
+  if (S.canWrite === false) kids.push(h("div", { class: "banner info" }, "You can view this group but not log games. Ask the owner to give you Contributor access."));
+  if (S.ready && !S.myId) kids.push(h("div", { class: "banner info" }, "Sign in to Claude to join this group and keep your own stats."));
+  return kids;
+}
+function card(face, big) {
+  const r = face[0] === "T" ? "10" : face[0];
+  const s = { s: "♠", h: "♥", d: "♦", c: "♣" }[face[1]];
+  const red = face[1] === "h" || face[1] === "d";
+  const label = { A: "Ace", K: "King", Q: "Queen", J: "Jack", T: "Ten" }[face[0]] || face[0];
+  const suit = { s: "spades", h: "hearts", d: "diamonds", c: "clubs" }[face[1]];
+  return h("span", { class: "pc" + (red ? " red" : "") + (big ? " lg" : ""), role: "img", "aria-label": label + " of " + suit }, h("span", null, r), h("span", null, s));
+}
+function ring(score, label) {
+  const r = 56, c = 2 * Math.PI * r, pct = Math.max(0, Math.min(100, score)) / 100;
+  return h("div", { class: "ring" },
+    svg(`<svg viewBox="0 0 132 132" width="100%" height="100%" aria-hidden="true"><circle cx="66" cy="66" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="12"/><circle cx="66" cy="66" r="${r}" fill="none" stroke="var(--accent)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}"/></svg>`),
+    h("div", { class: "center" }, h("div", null, h("b", null, String(score)), h("span", { class: "small muted" }, label))));
+}
+function svg(markup) { const t = document.createElement("template"); t.innerHTML = markup; return t.content.firstChild; } // static markup only, never data
+
+// ---------------------------------------------------------------- pages
+function pageHome() {
+  const out = [h("h2", null, "Your numbers")];
+  if (!S.myId) { out.push(h("p", { class: "muted" }, "Sign in to see your scores.")); return out; }
+  const all = sessionsFor(S.myId);
+  const cur = all.length ? all[all.length - 1].currency : lastCurrency();
+  const mine = all.filter((s) => s.currency === cur);
+  const verified = mine.filter((s) => s.verified);
+  const now = new Date();
+  const edge = P.computeEdgeScore(verified, { now });
+  const form = P.computeForm(verified);
+  const tilt = P.computeTiltRisk({ now, history: mine });
+  const stats = P.computeStats(mine);
+
+  const edgeCard = h("div", { class: "card" });
+  if (edge.status === "ready") {
+    edgeCard.append(h("div", { class: "row" }, ring(edge.score, "Edge"),
+      h("div", { class: "grow" }, h("h3", null, "Edge Score ", h("span", { class: "chip" }, P.tierFor(edge.score))),
+        h("p", { class: "small muted" }, `From ${edge.sessions} verified sessions, ${fmtHours(edge.hours)} in the last 90 days.`),
+        h("a", { href: "#/why" }, "Why this score?"))));
+  } else {
+    edgeCard.append(h("h3", null, "Edge Score: calibrating"), h("p", { class: "muted small" }, edge.message),
+      h("div", { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(Math.min(edge.sessions / edge.needSessions, edge.hours / edge.needHours) * 100)) },
+        h("i", { style: `width:${Math.round(Math.min(1, Math.min(edge.sessions / edge.needSessions, edge.hours / edge.needHours)) * 100)}%` })));
+  }
+  out.push(edgeCard);
+
+  const formPill = form.status === "ready"
+    ? pill(form.state === "green" ? "good" : form.state === "yellow" ? "warn" : "bad", form.state === "green" ? "▲" : form.state === "yellow" ? "■" : "▼", form.label + " · " + form.percent + "%")
+    : pill("neutral", "…", "Calibrating");
+  const tiltPill = pill(tilt.level === "low" ? "good" : tilt.level === "medium" ? "warn" : "bad", tilt.level === "low" ? "✓" : "!", "Tilt risk: " + tilt.level);
+  const last = mine[mine.length - 1];
+  const grade = last ? P.gradeSession(last) : null;
+  out.push(h("div", { class: "grid2" },
+    h("div", { class: "card" }, h("h3", null, "Form"), formPill, h("p", { class: "small muted" }, form.status === "ready" ? form.reason : form.message)),
+    h("div", { class: "card" }, h("h3", null, "Last session grade"),
+      grade ? [h("div", { style: "font-size:30px;font-weight:800" }, grade.grade), h("p", { class: "small muted" }, grade.reasons[0] || "")] : h("p", { class: "small muted" }, "Play a game to get a grade."))));
+  out.push(h("div", { class: "card" }, h("div", { class: "row between" }, h("h3", null, "Tilt check"), tiltPill), h("p", { class: "small muted" }, tilt.message),
+    tilt.factors.length ? h("ul", { class: "small" }, tilt.factors.map((f) => h("li", null, f))) : null));
+
+  out.push(h("h2", null, "All your sessions"),
+    h("div", { class: "grid3" },
+      statBox("Sessions", String(stats.sessions)), statBox("Hours", fmtHours(stats.hours)),
+      statBox("Net", fs(stats.netCents, cur), signClass(stats.netCents)), statBox("Win rate", stats.sessions ? Math.round(stats.winRate * 100) + "%" : "–"),
+      statBox("Verified", String(verified.length)), statBox("Best", stats.sessions ? fs(stats.biggestWinCents, cur) : "–")),
+    h("p", { class: "small muted" }, "Scores use verified games only. Totals include every game you played here, in " + cur + "."));
+  if (mine.length) {
+    out.push(h("div", { class: "card" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Date"), h("th", null, "Game"), h("th", { class: "r" }, "Net"), h("th", null, ""))),
+      h("tbody", null, [...mine].reverse().slice(0, 12).map((s) => {
+        const g = S.games.find((x) => x.id === s.gameId);
+        return h("tr", null, h("td", null, fmtDate(s.endedAt)), h("td", null, h("a", { href: "#/game/" + s.gameId }, g ? g.name : "Game")),
+          h("td", { class: "r " + signClass(P.netOf(s)) }, fs(P.netOf(s), cur)),
+          h("td", null, s.verified ? pill("good", "✓", "Verified") : pill("neutral", "○", "Unverified")));
+      })))));
+  }
+  out.push(responsibleCard());
+  return out;
+}
+function statBox(k, v, cls) { return h("div", { class: "stat" }, h("div", { class: "k" }, k), h("div", { class: "v " + (cls || "") }, v)); }
+function responsibleCard() {
+  return h("div", { class: "card" }, h("h3", null, "Play for fun"),
+    h("p", { class: "small muted" }, "Stacks only keeps score. It never holds or moves money. If poker stops being fun, take a break and talk to someone."),
+    h("ul", { class: "small" },
+      h("li", null, "Ontario: ConnexOntario, 1-866-531-2600 (24/7)"),
+      h("li", null, "Elsewhere in Canada: call 811 for your provincial health line"),
+      h("li", null, "United States: 1-800-GAMBLER (24/7)")));
+}
+function pageWhy() {
+  const out = [h("p", null, h("a", { href: "#/" }, "‹ Back"))];
+  const edge = P.computeEdgeScore(sessionsFor(S.myId).filter((s) => s.verified), { now: new Date() });
+  out.push(h("h2", null, "Why this score?"));
+  if (edge.status !== "ready") { out.push(h("p", { class: "muted" }, edge.message)); return out; }
+  out.push(h("p", { class: "muted small" }, "Your Edge Score is " + edge.score + ". It's built from five parts. Each part is scored 0 to 100, then weighted."));
+  for (const c of edge.components) {
+    out.push(h("div", { class: "card" }, h("div", { class: "row between" }, h("h3", null, c.label), h("span", { class: "num" }, Math.round(c.points) + " pts")),
+      h("div", { class: "bar", "aria-hidden": "true" }, h("i", { style: `width:${Math.round(c.value)}%` })),
+      h("p", { class: "small muted" }, `${Math.round(c.value)}/100 × ${Math.round(c.weight * 100)}% weight. ${c.reason}`)));
+  }
+  out.push(h("p", { class: "small muted" }, "Few sessions are pulled toward average on purpose, so one lucky night can't make you look great."));
+  return out;
+}
+function pageGames() {
+  const out = [h("div", { class: "row between" }, h("h2", null, "Games"),
+    S.db && S.myId && S.canWrite !== false ? h("button", { class: "primary", onclick: () => { location.hash = "#/new"; } }, "+ New game") : null)];
+  const live = S.games.filter((g) => g.status === "live");
+  const done = S.games.filter((g) => g.status !== "live");
+  if (!S.games.length) {
+    out.push(h("div", { class: "card empty" }, h("div", { class: "big", "aria-hidden": "true" }, "🃏"), h("h3", null, "No games yet"),
+      h("p", { class: "muted small" }, S.loaded.games || !S.db ? "Start a game when your table sits down. Everyone with this link can follow along and confirm their numbers." : "Loading games…")));
+    return out;
+  }
+  const row = (g) => h("a", { href: "#/game/" + g.id, class: "card", style: "display:block;text-decoration:none;color:inherit" },
+    h("div", { class: "row between" }, h("div", null, h("h3", null, g.name), h("div", { class: "small muted" }, fmtDate(g.startedAt) + " · " + g.players.length + " players")),
+      g.status === "live" ? pill("warn", "●", "Live") : g.verified ? pill("good", "✓", "Verified") : pill("neutral", "○", "Unverified")));
+  if (live.length) out.push(h("h3", null, "Live now"), live.map(row));
+  if (done.length) out.push(h("h3", { style: "margin-top:16px" }, "Finished"), done.map(row));
+  return out;
+}
+function pageNew() {
+  if (!S.ui.newGame) S.ui.newGame = { uids: S.myId ? [S.myId] : [], guests: [], logBuyIns: true };
+  const ng = S.ui.newGame;
+  const memberIds = Object.keys(S.members);
+  const toggle = (uid) => { ng.uids = ng.uids.includes(uid) ? ng.uids.filter((x) => x !== uid) : [...ng.uids, uid]; render(); };
+  const addGuest = () => {
+    const n = draft("ng-guest", "").trim().slice(0, 30);
+    if (!n) return;
+    ng.guests.push(n); S.ui.drafts["ng-guest"] = ""; render();
+  };
+  return [
+    h("p", null, h("a", { href: "#/games" }, "‹ Games")), h("h2", null, "New game"),
+    h("div", { class: "card" },
+      h("label", { class: "field", for: "ng-name" }, "Name"), input("ng-name", { id: "ng-name", maxlength: "60" }, defaultGameName()),
+      h("div", { class: "grid2" },
+        h("div", null, h("label", { class: "field", for: "ng-buyin" }, "Default buy-in ($)"), input("ng-buyin", { id: "ng-buyin", inputmode: "decimal" }, "20")),
+        h("div", null, h("label", { class: "field", for: "ng-cur" }, "Currency"),
+          h("select", { id: "ng-cur", key: "ng-cur", onchange: (e) => { S.ui.drafts["ng-cur"] = e.target.value; } },
+            ["CAD", "USD"].map((c) => h("option", { value: c, selected: draft("ng-cur", lastCurrency()) === c }, c)))),
+        h("div", null, h("label", { class: "field", for: "ng-bb" }, "Big blind ($, optional)"), input("ng-bb", { id: "ng-bb", inputmode: "decimal", placeholder: "0.50" })),
+        h("div", null, h("label", { class: "field", for: "ng-chip" }, "Value of one chip ($, optional)"), input("ng-chip", { id: "ng-chip", inputmode: "decimal", placeholder: "0.25" })))),
+    h("div", { class: "card" }, h("h3", null, "Who's playing?"),
+      memberIds.length ? memberIds.map((uid) => h("label", { class: "player", style: "cursor:pointer" },
+        h("input", { type: "checkbox", checked: ng.uids.includes(uid), onchange: () => toggle(uid), "aria-label": personName(uid) }),
+        avatar(null, uid), h("span", { class: "grow" }, personName(uid))))
+        : h("p", { class: "muted small" }, "People appear here after they open this page. Add the others as guests for now."),
+      ng.guests.map((n, i) => h("div", { class: "player" }, h("span", { class: "avatar guest", "aria-hidden": "true" }, n.slice(0, 1).toUpperCase()),
+        h("span", { class: "grow" }, n, " ", h("span", { class: "chip" }, "guest")),
+        h("button", { class: "ghost", "aria-label": "Remove guest " + n, onclick: () => { ng.guests.splice(i, 1); render(); } }, "Remove"))),
+      h("div", { class: "row", style: "margin-top:8px" },
+        h("div", { class: "grow" }, input("ng-guest", { placeholder: "Guest name", "aria-label": "Guest name", maxlength: "30", onkeydown: (e) => { if (e.key === "Enter") addGuest(); } })),
+        h("button", { onclick: addGuest }, "Add guest")),
+      h("label", { class: "row small", style: "margin-top:10px" }, h("input", { type: "checkbox", checked: ng.logBuyIns, onchange: (e) => { ng.logBuyIns = e.target.checked; } }), "Log the default buy-in for everyone now")),
+    h("button", { class: "primary big", style: "width:100%", onclick: () => act(createGame) }, "Start game"),
+    h("p", { class: "small muted" }, "Guests can't be verified. A game needs at least 3 players with Claude accounts to count toward scores."),
+  ];
+}
+function pageGame(id) {
+  const g = S.games.find((x) => x.id === id);
+  const back = h("p", null, h("a", { href: "#/games" }, "‹ Games"));
+  if (!g) return [back, h("p", { class: "muted" }, S.loaded.games ? "This game was deleted." : "Loading…")];
+  if (!S.open || !S.open.loaded) return [back, h("h2", null, g.name), h("p", { class: "muted" }, "Loading the ledger…")];
+  return g.status === "live" ? liveGame(g, back) : endedGame(g, back);
+}
+function liveGame(g, back) {
+  const cur = g.currency;
+  const totals = liveTotals(g, S.open.entries);
+  const bal = P.checkBalance(totals);
+  const canW = S.canWrite !== false && !!S.myId;
+  const out = [back, h("div", { class: "row between" }, h("h2", null, g.name), pill("warn", "●", "Live"))];
+  out.push(h("div", { class: "stats3" }, statBox("Pot", fm(bal.potCents, cur)), statBox("Cashed out", fm(bal.cashedOutCents, cur)),
+    statBox("Running", fmtHours(hoursBetween(g.startedAt, nowIso())))));
+  const list = h("div", { class: "card" });
+  for (const t of totals) {
+    const pid = t.playerId;
+    const co = S.ui.cashOut[pid];
+    const pl = g.players.find((p) => p.pid === pid);
+    list.append(h("div", { class: "player" },
+      avatar(g, pid),
+      h("div", { class: "grow" },
+        h("div", { style: "font-weight:600" }, playerName(g, pid), pl.guestName ? [" ", h("span", { class: "chip" }, "guest")] : null),
+        h("div", { class: "small muted num" }, "In " + fm(t.boughtInCents, cur) + (t.rebuys ? ` · ${t.rebuys} rebuy${t.rebuys > 1 ? "s" : ""}` : ""),
+          t.hasCashOut ? [" · Out ", fm(t.cashedOutCents, cur), " · ", h("span", { class: signClass(t.netCents) }, fs(t.netCents, cur))] : null)),
+      canW ? h("div", { class: "row" },
+        !t.hasCashOut ? h("button", { class: "big primary", "aria-label": `Rebuy ${fm(g.defaultBuyInCents, cur)} for ${playerName(g, pid)}`,
+          onclick: () => act(() => logEntry(g, pid, "rebuy", g.defaultBuyInCents), "Rebuy logged") }, "+" + fm(g.defaultBuyInCents, cur)) : null,
+        h("button", { "aria-label": (t.hasCashOut ? "Edit cash-out for " : "Cash out ") + playerName(g, pid),
+          onclick: () => { S.ui.cashOut[pid] = co ? undefined : { mode: "dollars" }; if (!S.ui.cashOut[pid]) delete S.ui.cashOut[pid]; render(); } }, t.hasCashOut ? "Edit out" : "Cash out"),
+        lastBuyInEntry(g, pid) && !t.hasCashOut ? h("button", { class: "ghost", "aria-label": "Undo last buy-in for " + playerName(g, pid),
+          onclick: () => act(() => undoLast(g, pid), "Undone") }, "Undo") : null) : null));
+    if (co && canW) {
+      list.append(h("div", { class: "card", style: "margin-top:0;background:var(--surface-2)" },
+        g.centsPerChip ? h("div", { class: "seg", role: "group", "aria-label": "Count by" },
+          ["dollars", "chips"].map((m) => h("button", { "aria-pressed": String(co.mode === m), onclick: () => { co.mode = m; render(); } }, m === "dollars" ? "Dollars" : "Chips"))) : null,
+        h("div", { class: "row", style: "margin-top:8px" },
+          h("div", { class: "grow" }, input("co-" + pid, { inputmode: co.mode === "chips" ? "numeric" : "decimal", placeholder: co.mode === "chips" ? "Chip count" : "Amount, e.g. 37.50",
+            "aria-label": "Cash-out for " + playerName(g, pid), onkeydown: (e) => { if (e.key === "Enter") act(() => cashOut(g, pid), "Cash-out saved"); } })),
+          h("button", { class: "primary", onclick: () => act(() => cashOut(g, pid), "Cash-out saved") }, "Save")),
+        co.mode === "chips" ? h("p", { class: "small muted" }, "1 chip = " + fm(g.centsPerChip, cur)) : null));
+    }
+  }
+  out.push(list);
+
+  if (canW) {
+    const outside = Object.keys(S.members).filter((uid) => !g.players.some((p) => p.uid === uid));
+    out.push(h("details", { class: "card" }, h("summary", null, "Add a player"),
+      outside.length ? h("div", { class: "row", style: "margin-top:8px" },
+        h("div", { class: "grow" }, h("select", { key: "add-uid", "aria-label": "Member to add", onchange: (e) => { S.ui.drafts["add-uid"] = e.target.value; } },
+          h("option", { value: "" }, "Choose a member…"), outside.map((uid) => h("option", { value: uid, selected: draft("add-uid") === uid }, personName(uid))))),
+        h("button", { onclick: () => { const u = draft("add-uid"); if (u) act(async () => { await addPlayer(g, u, null); delete S.ui.drafts["add-uid"]; }, "Player added"); } }, "Add")) : null,
+      h("div", { class: "row", style: "margin-top:8px" },
+        h("div", { class: "grow" }, input("add-guest", { placeholder: "Guest name", maxlength: "30", "aria-label": "Guest name" })),
+        h("button", { onclick: () => { const n = draft("add-guest").trim().slice(0, 30); if (n) act(async () => { await addPlayer(g, null, n); delete S.ui.drafts["add-guest"]; }, "Guest added"); } }, "Add guest")),
+      h("p", { class: "small muted" }, "Late joiners get the default buy-in logged.")));
+  }
+
+  // Balance + end
+  const balCard = h("div", { class: "card" }, h("h3", null, "Balance check"));
+  if (bal.missingCashOuts.length) {
+    balCard.append(pill("neutral", "○", `${bal.missingCashOuts.length} still playing`),
+      h("p", { class: "small muted" }, "Waiting on: " + bal.missingCashOuts.map((p) => playerName(g, p)).join(", ")));
+  } else if (!bal.balanced) {
+    const over = bal.gapCents > 0;
+    balCard.append(pill("bad", "!", `${over ? "Over" : "Short"} by ${fm(Math.abs(bal.gapCents), cur)}`),
+      h("p", { class: "small" }, over ? "More was cashed out than went in. Recount, or choose who absorbs it:" : "Less was cashed out than went in. Recount, or choose who gets it:"),
+      canW ? h("div", { class: "row" },
+        h("button", { onclick: () => act(() => resolveGap(g, "split"), "Split evenly") }, "Split evenly"),
+        h("select", { key: "gap-who", style: "width:auto;flex:1", "aria-label": "Assign to", onchange: (e) => { S.ui.drafts["gap-who"] = e.target.value; } },
+          g.players.map((p) => h("option", { value: p.pid, selected: draft("gap-who", g.players[0].pid) === p.pid }, playerName(g, p.pid)))),
+        h("button", { onclick: () => act(() => resolveGap(g, "assign", draft("gap-who", g.players[0].pid)), "Assigned") }, "Assign")) : null);
+  } else balCard.append(pill("good", "✓", "Balanced to the cent"));
+  out.push(balCard);
+
+  if (canW) {
+    out.push(h("div", { class: "card" }, h("h3", null, "How to settle up"),
+      settleChooser(g),
+      h("button", { class: "primary big", style: "width:100%;margin-top:10px", disabled: !bal.canFinalize, onclick: () => act(() => endGame(g), "Game ended") }, "End game & settle"),
+      !bal.canFinalize ? h("p", { class: "small muted" }, "Every player needs a cash-out and the table must balance first.") : null));
+  }
+  out.push(auditCard(g));
+  if (canW) out.push(h("p", null, h("button", { class: "ghost danger", onclick: () => {
+    if (S.ui.confirmDelete === g.id) act(() => deleteGame(g), "Game deleted"); else { S.ui.confirmDelete = g.id; render(); }
+  } }, S.ui.confirmDelete === g.id ? "Tap again to delete this game" : "Delete this game")));
+  return out;
+}
+function settleChooser(g) {
+  return [h("div", { class: "seg", role: "group", "aria-label": "Settle mode" },
+    [["fewest", "Fewest payments"], ["banker", "One banker"]].map(([m, l]) => h("button", { "aria-pressed": String(S.ui.settleMode === m), onclick: () => { S.ui.settleMode = m; render(); } }, l))),
+    S.ui.settleMode === "banker" ? h("div", { style: "margin-top:8px" }, h("label", { class: "field" }, "Banker"),
+      h("select", { onchange: (e) => { S.ui.bankerId = e.target.value; render(); }, "aria-label": "Banker" },
+        g.players.map((p) => h("option", { value: p.pid, selected: (S.ui.bankerId || g.players[0].pid) === p.pid }, playerName(g, p.pid))))) : null,
+    h("p", { class: "small muted" }, S.ui.settleMode === "banker" ? "Everyone settles with one person." : "The smallest number of e-Transfers that squares everyone.")];
+}
+function auditCard(g) {
+  const entries = [...S.open.entries].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const label = { buy_in: "Buy-in", rebuy: "Rebuy", cash_out: "Cash-out", adjustment: "Adjustment" };
+  return h("details", { class: "card" }, h("summary", null, `Audit log (${entries.length})`),
+    h("ul", { class: "clean small" }, entries.map((e) => h("li", null,
+      h("div", { class: "row between" }, h("span", null, label[e.kind] + " · " + playerName(g, e.playerId)),
+        h("span", { class: "num" }, e.correctsEntryId ? "→ " : "", fm(e.amountCents, g.currency))),
+      h("div", { class: "muted" }, fmtTime(e.createdAt) + " by " + personName(e.createdBy) + (e.note ? " · " + e.note : ""))))));
+}
+function endedGame(g, back) {
+  const cur = g.currency;
+  const v = verification(g);
+  const rows = Object.entries(g.results || {}).map(([pid, r]) => ({ pid, ...r, net: r.outCents + r.adjCents - r.inCents })).sort((a, b) => b.net - a.net);
+  const out = [back, h("div", { class: "row between" }, h("h2", null, g.name), v && v.verified ? pill("good", "✓", "Verified") : pill("neutral", "○", "Unverified")),
+    h("p", { class: "small muted" }, fmtDate(g.startedAt) + " · " + fmtTime(g.startedAt) + "–" + fmtTime(g.endedAt) + " · " + fmtHours(hoursBetween(g.startedAt, g.endedAt)))];
+  out.push(h("div", { class: "card" }, h("table", null,
+    h("thead", null, h("tr", null, h("th", null, "Player"), h("th", { class: "r" }, "In"), h("th", { class: "r" }, "Out"), h("th", { class: "r" }, "Net"))),
+    h("tbody", null, rows.map((r) => h("tr", null, h("td", null, playerName(g, r.pid)), h("td", { class: "r" }, fm(r.inCents, cur)),
+      h("td", { class: "r" }, fm(r.outCents + r.adjCents, cur)), h("td", { class: "r " + signClass(r.net) }, fs(r.net, cur))))))));
+
+  // Settle
+  const memo = P.settlementMemo(APP_NAME, new Date(g.endedAt));
+  const payCard = h("div", { class: "card" }, h("h3", null, "Settle up"),
+    h("p", { class: "small muted" }, "Send each payment by Interac e-Transfer (or cash). Stacks never moves money; it just keeps track."));
+  if (!S.open.payments.length) payCard.append(h("p", { class: "muted" }, rows.every((r) => r.net === 0) ? "Everyone broke even. Nothing to pay." : "No payments yet."));
+  for (const pay of S.open.payments) {
+    const fromP = g.players.find((p) => p.pid === pay.from), toP = g.players.find((p) => p.pid === pay.to);
+    const iAmPayer = fromP && fromP.uid === S.myId, iAmReceiver = toP && toP.uid === S.myId;
+    const canW = S.canWrite !== false && !!S.myId;
+    const asPayer = canW && (iAmPayer || (fromP && !fromP.uid && !iAmReceiver));
+    const asReceiver = canW && (iAmReceiver || (toP && !toP.uid));
+    const handle = toP && toP.uid && S.members[toP.uid] ? S.members[toP.uid].etransfer : "";
+    const st = pay.status === "confirmed_received" ? pill("good", "✓", "Received") : pay.status === "marked_sent" ? pill("warn", "→", "Sent") : pill("neutral", "○", "Unpaid");
+    payCard.append(h("div", { class: "player" },
+      h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, playerName(g, pay.from), " → ", playerName(g, pay.to)),
+        h("div", { class: "num" }, fm(pay.amountCents, cur), " ", st)),
+      h("div", { class: "row" },
+        asPayer && pay.status === "unpaid" ? [
+          handle ? h("button", { onclick: () => copy(handle, "e-Transfer address") }, "Copy address") : h("span", { class: "small muted" }, toP && toP.uid ? "No e-Transfer address saved yet" : "Ask the guest for their e-Transfer address"),
+          h("button", { onclick: () => copy((pay.amountCents / 100).toFixed(2), "amount") }, "Copy " + fm(pay.amountCents, cur)),
+          h("button", { onclick: () => copy(memo, "memo") }, "Copy memo"),
+          h("button", { class: "primary", onclick: () => act(() => paymentAction(g, pay, "mark_sent", "payer"), "Marked sent") }, "Mark sent")] : null,
+        asPayer && pay.status === "marked_sent" ? h("button", { class: "ghost", onclick: () => act(() => paymentAction(g, pay, "undo", "payer")) }, "Undo sent") : null,
+        asReceiver && pay.status !== "confirmed_received" ? h("button", { class: "primary", onclick: () => act(() => paymentAction(g, pay, "confirm_received", "receiver"), "Confirmed") }, "Got it") : null,
+        asReceiver && pay.status === "confirmed_received" ? h("button", { class: "ghost", onclick: () => act(() => paymentAction(g, pay, "undo", "receiver")) }, "Undo") : null)));
+  }
+  if (S.open.payments.length && S.canWrite !== false && !S.open.payments.some((p) => p.status !== "unpaid")) {
+    payCard.append(h("details", null, h("summary", { class: "small" }, "Change how we settle"), settleChooser(g),
+      h("button", { style: "margin-top:8px", onclick: () => act(() => resettle(g), "Plan updated") }, "Redo the plan")));
+  }
+  payCard.append(h("div", { class: "row", style: "margin-top:10px" }, h("button", { onclick: () => copy(summaryText(g, rows), "summary") }, "Copy summary for the group chat")));
+  out.push(payCard);
+
+  // Confirm + verification
+  const me = g.players.find((p) => p.uid && p.uid === S.myId);
+  const vCard = h("div", { class: "card" }, h("h3", null, "Confirm & verify"));
+  if (me) {
+    const r = g.results[me.pid];
+    const mineConfirmed = !!S.open.confirms[S.myId];
+    vCard.append(h("p", null, "Your numbers: in ", h("b", null, fm(r.inCents, cur)), ", out ", h("b", null, fm(r.outCents + r.adjCents, cur)), ", net ",
+      h("b", { class: signClass(r.outCents + r.adjCents - r.inCents) }, fs(r.outCents + r.adjCents - r.inCents, cur)), "."),
+      mineConfirmed ? pill("good", "✓", "You confirmed") : S.canWrite !== false ? h("button", { class: "primary", onclick: () => act(() => confirmMine(g), "Thanks, confirmed") }, "These are right, confirm") : null);
+  }
+  const registered = g.players.filter((p) => p.uid);
+  vCard.append(h("ul", { class: "clean small", style: "margin-top:8px" }, registered.map((p) => h("li", { class: "row between" }, h("span", null, playerName(g, p.pid)),
+    S.open.confirms[p.pid] ? pill("good", "✓", "Confirmed") : pill("neutral", "○", "Waiting")))));
+  if (v && !v.verified) vCard.append(h("p", { class: "small muted" }, "Not verified yet:"), h("ul", { class: "small" }, v.issues.map((i) => h("li", null, i.message,
+    i.playerIds && i.playerIds.length ? " (" + i.playerIds.map((p) => playerName(g, p)).join(", ") + ")" : ""))));
+  if (v && v.verified) vCard.append(h("p", { class: "small muted" }, "Everyone confirmed and the ledger balances. This game counts toward scores and leaderboards."));
+  out.push(vCard);
+  out.push(auditCard(g));
+  return out;
+}
+function summaryText(g, rows) {
+  const cur = g.currency;
+  const lines = [`${g.name} (${fmtDate(g.startedAt)})`];
+  for (const r of rows) lines.push(`${playerName(g, r.pid)}: ${fs(r.net, cur)}`);
+  if (S.open.payments.length) { lines.push("", "Payments:"); for (const p of S.open.payments) lines.push(`${playerName(g, p.from)} → ${playerName(g, p.to)}: ${fm(p.amountCents, cur)}`); }
+  lines.push("", "Tracked with Stacks. No money moves through the app.");
+  return lines.join("\n");
+}
+function pageBoard() {
+  const out = [h("h2", null, "Leaderboard")];
+  const metrics = [["edge", "Edge Score"], ["hours", "Hours"], ["winRate", "Win rate"], ["bbPerHour", "bb / hour"]];
+  out.push(h("div", { class: "seg", role: "group", "aria-label": "Rank by" }, metrics.map(([m, l]) => h("button", { "aria-pressed": String(S.ui.board === m), onclick: () => { S.ui.board = m; render(); } }, l))));
+  const now = new Date();
+  const cands = Object.keys(S.members).map((uid) => {
+    const ses = sessionsFor(uid).filter((s) => s.verified);
+    const edge = P.computeEdgeScore(ses, { now });
+    const st = P.computeStats(ses);
+    const bbh = st.bbPerHour;
+    return { userId: uid, displayName: personName(uid), optedIn: !!(S.members[uid] && S.members[uid].onBoard), verifiedSessions: ses.length, verifiedHours: st.hours,
+      minimumSampleMet: edge.status === "ready",
+      metrics: { edge: edge.status === "ready" ? edge.score : undefined, hours: Math.round(st.hours * 10) / 10, winRate: ses.length ? Math.round(st.winRate * 100) : undefined, bbPerHour: bbh === undefined ? undefined : Math.round(bbh * 10) / 10 } };
+  });
+  const rows = P.buildLeaderboard(cands, { metric: S.ui.board, scope: "room" });
+  const fmtV = (v) => (S.ui.board === "winRate" ? v + "%" : S.ui.board === "hours" ? v + " h" : String(v));
+  const meIn = S.myId && S.members[S.myId];
+  if (meIn && !meIn.onBoard && S.canWrite !== false) out.push(h("div", { class: "banner info row between" }, h("span", null, "You're not on the board. It's opt-in."),
+    h("button", { class: "primary", onclick: () => act(() => S.db.doc("members/" + S.myId).update({ onBoard: true }), "You're on the board") }, "Join")));
+  if (!rows.length) out.push(h("div", { class: "card empty" }, h("div", { class: "big", "aria-hidden": "true" }, "🏆"), h("h3", null, "Nobody ranked yet"),
+    h("p", { class: "small muted" }, "To appear: opt in, then play 5 verified games and 10 verified hours in the last 90 days.")));
+  else out.push(h("div", { class: "card" }, h("table", null,
+    h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Player"), h("th", null, "Tier"), h("th", { class: "r" }, metrics.find((m) => m[0] === S.ui.board)[1]))),
+    h("tbody", null, rows.map((r) => h("tr", null, h("td", null, String(r.rank)), h("td", null, personName(r.userId)), h("td", null, r.tier ? h("span", { class: "chip" }, r.tier) : "–"), h("td", { class: "r" }, fmtV(r.value))))))));
+  out.push(h("p", { class: "small muted" }, "Only verified games count. No dollar rankings: the board ranks skill and reliability, not winnings."));
+  return out;
+}
+function pageLearn() {
+  const out = [h("h2", null, "Which hand wins?")];
+  if (!S.ui.quiz) S.ui.quiz = newQuiz();
+  const q = S.ui.quiz;
+  out.push(h("div", { class: "felt" }, h("div", { class: "small", style: "opacity:.8;margin-bottom:6px" }, "Board"), h("div", { class: "cards" }, q.board.map((c) => card(c, true)))));
+  const res = q.revealed ? P.showdown(q.board, q.hands) : null;
+  out.push(h("div", { class: "grid3", style: "margin-top:10px" }, q.hands.map((hand, i) => h("button", {
+    class: "hand" + (res && res.winners.includes(i) ? " win" : ""), "aria-pressed": String(q.pick === i), disabled: q.revealed,
+    onclick: () => { q.pick = i; q.revealed = true; render(); } },
+    h("div", { class: "small muted" }, "Player " + (i + 1)), h("div", { class: "cards", style: "margin:6px 0" }, hand.map((c) => card(c))),
+    res ? h("div", { class: "small", style: "font-weight:600" }, res.hands[i].name) : null))));
+  if (res) {
+    const right = res.winners.includes(q.pick);
+    out.push(h("div", { class: "card" }, right ? pill("good", "✓", "Right") : pill("bad", "✗", "Not this time"),
+      h("p", null, res.winners.length > 1 ? "Split pot: " + res.winners.map((w) => "Player " + (w + 1)).join(" and ") + " tie." : "Player " + (res.winners[0] + 1) + " wins with " + res.hands[res.winners[0]].name.toLowerCase() + "."),
+      h("p", { class: "small muted" }, "Best five: ", res.hands[res.winners[0]].best5.join(" ")),
+      h("button", { class: "primary", onclick: () => { S.ui.quiz = newQuiz(); render(); } }, "Deal again")));
+  } else out.push(h("p", { class: "small muted" }, "Tap the hand you think wins. Each player uses the best five of their two cards plus the board."));
+  out.push(h("h2", null, "Hand rankings"), h("p", { class: "small muted" }, "Best to worst. Odds are for being dealt the hand in five cards."));
+  for (const r of P.HAND_RANKINGS) {
+    out.push(h("div", { class: "card" }, h("div", { class: "row between" }, h("h3", null, r.name), h("span", { class: "small muted" }, "1 in " + r.oneIn.toLocaleString("en-CA"))),
+      h("div", { class: "cards", style: "margin:6px 0" }, r.example.map((c) => card(c))), h("p", { class: "small muted" }, r.description)));
+  }
+  return out;
+}
+function newQuiz() {
+  const deck = P.fullDeck();
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  return { board: deck.slice(0, 5), hands: [deck.slice(5, 7), deck.slice(7, 9), deck.slice(9, 11)], pick: null, revealed: false };
+}
+function pageGroup() {
+  const out = [h("h2", null, "Your group")];
+  const me = S.myId && S.members[S.myId];
+  if (me && S.canWrite !== false) {
+    out.push(h("div", { class: "card" }, h("h3", null, "Your settings"),
+      h("label", { class: "field", for: "etr" }, "Interac e-Transfer email or phone"),
+      h("div", { class: "row" }, h("div", { class: "grow" }, input("etr", { id: "etr", maxlength: "80", placeholder: "you@example.com", autocomplete: "email" }, me.etransfer || "")),
+        h("button", { class: "primary", onclick: () => act(() => S.db.doc("members/" + S.myId).update({ etransfer: draft("etr", me.etransfer || "").trim().slice(0, 80) }), "Saved") }, "Save")),
+      h("p", { class: "small muted" }, "Shown to people who owe you, so they can copy it into their bank app. Everyone in this group can see it."),
+      h("label", { class: "row", style: "margin-top:10px" }, h("input", { type: "checkbox", checked: !!me.onBoard,
+        onchange: (e) => act(() => S.db.doc("members/" + S.myId).update({ onBoard: e.target.checked }), e.target.checked ? "You're on the leaderboard" : "Removed from the leaderboard") }),
+        "Show me on the leaderboard")));
+  }
+  const ids = Object.keys(S.members);
+  out.push(h("div", { class: "card" }, h("h3", null, `Members (${ids.length})`),
+    ids.length ? ids.map((uid) => h("div", { class: "player" }, avatar(null, uid), h("span", { class: "grow" }, personName(uid)),
+      S.members[uid].etransfer ? h("span", { class: "chip" }, "e-Transfer ✓") : null))
+      : h("p", { class: "small muted" }, "Nobody yet.")));
+  out.push(h("div", { class: "card" }, h("h3", null, "How this works"), h("ul", { class: "small" },
+    h("li", null, "This page is one home-game group. Share it from Claude's Share menu; anyone you give Contributor access can log games."),
+    h("li", null, "Every game is visible to everyone in the group. Names come from Claude accounts; guests are typed in."),
+    h("li", null, "Ledger rows are never edited. Fixes are added as corrections, and the audit log shows who did what."),
+    h("li", null, "A game is verified when 3+ players with accounts confirm their numbers and the ledger balances. Only verified games count for scores."),
+    h("li", null, "Stacks never holds, sends or requests money."))));
+  return out;
+}
+
+// ---------------------------------------------------------------- render
+function currentPage() {
+  const hsh = location.hash || "#/";
+  if (hsh.startsWith("#/game/")) return ["games", () => pageGame(hsh.slice(7))];
+  if (hsh === "#/new") return ["games", pageNew];
+  if (hsh === "#/games") return ["games", pageGames];
+  if (hsh === "#/board") return ["board", pageBoard];
+  if (hsh === "#/learn") return ["learn", pageLearn];
+  if (hsh === "#/group") return ["group", pageGroup];
+  if (hsh === "#/why") return ["home", pageWhy];
+  return ["home", pageHome];
+}
+function render() {
+  const active = document.activeElement;
+  const focusKey = active && active.dataset ? active.dataset.key : null;
+  const sel = focusKey && "selectionStart" in active ? [active.selectionStart, active.selectionEnd] : null;
+  const [tab, page] = currentPage();
+  let body;
+  try { body = page(); } catch (e) { console.error(e); body = h("div", { class: "banner bad" }, "Something broke on this screen: " + (e.message || e)); }
+  const live = S.games.filter((g) => g.status === "live").length;
+  const frag = [
+    h("header", { class: "top" }, h("div", { class: "logo", "aria-hidden": "true" }, "S"), h("h1", null, APP_NAME),
+      h("div", { class: "sub" }, live ? live + " live game" + (live > 1 ? "s" : "") : "Home game ledger")),
+    readOnlyBanner(), body,
+    h("nav", { class: "tabs", "aria-label": "Sections" },
+      [["home", "#/", "◎", "Me"], ["games", "#/games", "♣", "Games"], ["board", "#/board", "▲", "Board"], ["learn", "#/learn", "♠", "Learn"], ["group", "#/group", "☺", "Group"]]
+        .map(([k, href, ico, l]) => h("a", { href, "aria-current": tab === k ? "page" : null }, h("span", { class: "ico", "aria-hidden": "true" }, ico), l))),
+    S.ui.toast ? h("div", { class: "toast" + (S.ui.toast.kind === "bad" ? " bad" : ""), role: "status" }, S.ui.toast.msg) : null,
+  ];
+  app.replaceChildren(...frag.flat(Infinity).filter(Boolean));
+  if (focusKey) {
+    const el = app.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (_) {} }
+  }
+  refreshProfiles();
+}
+setInterval(() => { if (S.open && (location.hash || "").startsWith("#/game/") && document.activeElement === document.body) render(); }, 60000);
+render();
+boot().catch((e) => { S.fatal = errText(e); S.ready = true; render(); });
+})();
+</script>
