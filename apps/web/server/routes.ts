@@ -1,18 +1,20 @@
 /**
- * Every API route. All money rules come from @poker/core so the server is the authority:
+ * Every API route. Money rules come from @poker/core, so the server is the authority:
  * the browser can preview, but only these handlers write.
+ *
+ * The app: add friends, put friends in groups, open a game room with its settings, log rebuys,
+ * everyone enters their chip count at the end, and Stacks works out who e-Transfers whom.
  */
 import {
-  buildLeaderboard, canSendReminder, checkBalance, computeEdgeScore, computeStats, effectiveEntries, emailOk, formatMoney,
-  nextPaymentStatus, outstandingTabPlan, PAYMENT_METHODS, playerTotals, resolveGap, settleFewestPayments, settlementMemo,
-  settleWithBanker, tabBalances, timeToPayHours, validateEntry, validateHandle, validatePassword, validateUsername, verifyGame,
-  type LedgerEntry, type Payment, type PaymentMethodKind, type PaymentStatus, type RankMetric, type Session,
+  chipPayouts, emailOk, formatMoney, settleSmart, settlementMemo, settleThroughHost, validateHandle, validatePassword, validateUsername,
+  type Payment,
 } from "@poker/core";
 import { createSession, endSession, hashPassword, newId, RateLimiter, SESSION_COOKIE, SESSION_DAYS, verifyPassword } from "./auth";
 import { tx, type DB } from "./db";
 import { bad, forbidden, HttpError, int, notFound, oneOf, optStr, Router, str, type Ctx } from "./http";
 
 export const APP_NAME = "Stacks";
+const MAX_PLAYERS = 20;
 
 type Row = Record<string, unknown>;
 
@@ -33,122 +35,28 @@ export function buildRoutes(deps: Deps): Router {
   const loginIpLimit = new RateLimiter(30, 15 * 60_000);
   const loginNameLimit = new RateLimiter(10, 15 * 60_000);
   const signupLimit = new RateLimiter(10, 60 * 60_000);
+  const friendLimit = new RateLimiter(60, 60 * 60_000);
 
   // ---------------------------------------------------------------- helpers
   const me = (c: Ctx) => c.userId!;
-  const publicUser = (u: Row) => ({ id: u.id as string, username: u.username as string, displayName: u.display_name as string, deleted: !!u.deleted_at });
-  const notify = (userId: string | null | undefined, text: string, link?: string) => {
-    if (userId) run("INSERT INTO notifications (id, user_id, text, link, created_at) VALUES (?, ?, ?, ?, ?)", newId(), userId, text, link ?? null, iso());
-  };
-  const bump = (groupId: string) => run("UPDATE groups SET version = version + 1 WHERE id = ?", groupId);
+  const nameOf = (u: Row) => (u.deleted_at ? "Deleted player" : (u.display_name as string));
+  const person = (u: Row) => ({ id: u.id as string, username: u.username as string, displayName: nameOf(u) });
   const money = (cents: number, cur: string) => formatMoney(cents, cur);
-
-  function membership(groupId: string, userId: string) {
-    const m = get<{ role: string; on_board: number }>("SELECT role, on_board FROM group_members WHERE group_id = ? AND user_id = ?", groupId, userId);
-    if (!m) throw notFound("Group not found, or you're not in it.");
-    return m;
-  }
-  function loadGame(gameId: string, userId: string) {
-    const g = get<Row>("SELECT * FROM games WHERE id = ?", gameId);
-    if (!g) throw notFound("Game not found.");
-    membership(g.group_id as string, userId);
-    return g;
-  }
-  function methodsFor(userId: string) {
-    return all<{ kind: PaymentMethodKind; handle: string; autodeposit: number; preferred: number }>(
-      "SELECT kind, handle, autodeposit, preferred FROM payment_methods WHERE user_id = ? ORDER BY preferred DESC, kind", userId,
-    ).map((m) => ({ kind: m.kind, handle: m.handle, autodeposit: !!m.autodeposit, preferred: !!m.preferred }));
-  }
-  function ledger(gameId: string): LedgerEntry[] {
-    return all<Row>("SELECT * FROM entries WHERE game_id = ? ORDER BY created_at, rowid", gameId).map((e) => ({
-      id: e.id as string, playerId: e.pid as string, kind: e.kind as LedgerEntry["kind"], amountCents: e.amount_cents as number,
-      createdAt: e.created_at as string, createdBy: e.created_by as string,
-      correctsEntryId: (e.corrects_entry_id as string | null) ?? undefined, note: (e.note as string | null) ?? undefined,
-    }));
-  }
-  const players = (gameId: string) => all<Row>(
-    "SELECT gp.*, u.username, u.display_name, u.deleted_at FROM game_players gp LEFT JOIN users u ON u.id = gp.user_id WHERE game_id = ? ORDER BY gp.joined_at, gp.rowid", gameId);
-  const playerName = (p: Row) => (p.guest_name as string) ?? (p.deleted_at ? "Deleted player" : (p.display_name as string));
-
-  function verification(g: Row, entries = ledger(g.id as string)) {
-    const ps = players(g.id as string);
-    const live = effectiveEntries(entries);
-    const conf = Object.fromEntries(all<{ pid: string; at: string }>("SELECT pid, at FROM confirmations WHERE game_id = ?", g.id).map((c) => [c.pid, c.at]));
-    return verifyGame({
-      startedAt: g.started_at as string, endedAt: (g.ended_at as string) ?? undefined, defaultBuyInCents: g.default_buy_in as number,
-      players: ps.map((p) => {
-        const out = live.find((e) => e.playerId === p.pid && e.kind === "cash_out");
-        return { playerId: p.pid as string, isGuest: !p.user_id, joinedAt: p.joined_at as string, leftAt: (p.left_at as string) ?? out?.createdAt };
-      }),
-      entries, confirmations: conf,
-    });
-  }
-
-  function paymentRow(p: Row) {
-    return {
-      id: p.id as string, gameId: (p.game_id as string) ?? null, groupId: p.group_id as string,
-      from: p.from_pid as string, to: p.to_pid as string, fromUser: (p.from_user as string) ?? null, toUser: (p.to_user as string) ?? null,
-      fromName: p.from_name as string, toName: p.to_name as string, amountCents: p.amount_cents as number, currency: p.currency as string,
-      status: p.status as PaymentStatus | "cancelled", method: (p.method as string) ?? null, sentAt: (p.sent_at as string) ?? null,
-      receivedAt: (p.received_at as string) ?? null, createdAt: p.created_at as string,
-      reminders: all<{ sent_at: string }>("SELECT sent_at FROM reminders WHERE payment_id = ? ORDER BY sent_at", p.id).map((x) => x.sent_at),
-    };
-  }
-
-  function insertPayments(groupId: string, gameId: string | null, currency: string, plan: Payment[], names: Map<string, { user: string | null; name: string }>) {
-    plan.forEach((p, i) => {
-      const f = names.get(p.fromPlayerId)!;
-      const t = names.get(p.toPlayerId)!;
-      run(
-        `INSERT INTO payments (id, group_id, game_id, from_pid, to_pid, from_user, to_user, from_name, to_name, amount_cents, currency, status, idx, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?)`,
-        newId(), groupId, gameId, p.fromPlayerId, p.toPlayerId, f.user, t.user, f.name, t.name, p.amountCents, currency, i, iso(),
-      );
-    });
-  }
-
-  function gameDto(g: Row, userId: string) {
-    const entries = ledger(g.id as string);
-    const ps = players(g.id as string);
-    const totals = playerTotals(entries, ps.map((p) => p.pid as string));
-    return {
-      game: {
-        id: g.id, groupId: g.group_id, name: g.name, currency: g.currency, status: g.status, defaultBuyInCents: g.default_buy_in,
-        bigBlindCents: g.big_blind, centsPerChip: g.cents_per_chip, settleMode: g.settle_mode, bankerPid: g.banker_pid,
-        verified: !!g.verified, startedAt: g.started_at, endedAt: g.ended_at, createdBy: g.created_by,
-        memo: g.ended_at ? settlementMemo(APP_NAME, new Date(g.ended_at as string)) : null,
-      },
-      players: ps.map((p) => ({
-        pid: p.pid, userId: p.user_id ?? null, guestName: p.guest_name ?? null, name: playerName(p), username: p.username ?? null, joinedAt: p.joined_at,
-        result: p.in_cents == null ? null : { inCents: p.in_cents, outCents: p.out_cents, adjCents: p.adj_cents, buyIns: p.buy_ins, leftAt: p.left_at },
-      })),
-      entries,
-      totals,
-      balance: checkBalance(totals),
-      confirmations: Object.fromEntries(all<{ pid: string; at: string }>("SELECT pid, at FROM confirmations WHERE game_id = ?", g.id).map((c) => [c.pid, c.at])),
-      payments: all<Row>("SELECT * FROM payments WHERE game_id = ? AND status != 'cancelled' ORDER BY idx", g.id).map(paymentRow),
-      verification: verification(g, entries),
-      methods: Object.fromEntries(ps.filter((p) => p.user_id).map((p) => [p.user_id as string, methodsFor(p.user_id as string)])),
-      me: userId,
-    };
-  }
-
-  function sessionsForUser(userId: string, groupId?: string): (Session & { gameName: string; groupId: string })[] {
-    const rows = all<Row>(
-      `SELECT gp.*, g.name AS game_name, g.group_id, g.currency, g.big_blind, g.verified, g.ended_at, c.at AS confirmed_at
-       FROM game_players gp JOIN games g ON g.id = gp.game_id
-       LEFT JOIN confirmations c ON c.game_id = gp.game_id AND c.pid = gp.pid
-       WHERE gp.user_id = ? AND g.status = 'ended' ${groupId ? "AND g.group_id = ?" : ""} ORDER BY g.ended_at`,
-      ...(groupId ? [userId, groupId] : [userId]),
-    );
-    return rows.map((p) => ({
-      id: `${p.game_id}:${p.pid}`, playerId: userId, gameId: p.game_id as string, roomId: p.group_id as string, groupId: p.group_id as string,
-      gameName: p.game_name as string, startedAt: p.joined_at as string, endedAt: (p.left_at as string) ?? (p.ended_at as string),
-      currency: p.currency as string, boughtInCents: p.in_cents as number, cashedOutCents: (p.out_cents as number) + (p.adj_cents as number),
-      buyIns: p.buy_ins as number, bigBlindCents: (p.big_blind as number) || undefined, verified: !!p.verified, source: "game" as const,
-      confirmDelayHours: p.confirmed_at ? Math.max(0, (Date.parse(p.confirmed_at as string) - Date.parse(p.ended_at as string)) / 3_600_000) : undefined,
-    }));
-  }
+  const pair = (a: string, b: string) => (a < b ? [a, b] : [b, a]) as [string, string];
+  const areFriends = (a: string, b: string) => !!get("SELECT 1 FROM friendships WHERE user_low = ? AND user_high = ? AND status = 'accepted'", ...pair(a, b));
+  const etransferOf = (userId: string | null) => {
+    if (!userId) return null;
+    const m = get<{ handle: string; autodeposit: number }>("SELECT handle, autodeposit FROM payment_methods WHERE user_id = ? AND kind = 'interac'", userId);
+    return m ? { handle: m.handle, autodeposit: !!m.autodeposit } : null;
+  };
+  const inviteCode = () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (;;) {
+      const bytes = Buffer.from(newId(8), "base64url");
+      const code = [...bytes].slice(0, 6).map((b) => alphabet[b % alphabet.length]).join("");
+      if (!get("SELECT 1 FROM rooms WHERE code = ?", code)) return code;
+    }
+  };
 
   // ---------------------------------------------------------------- auth
   const startSession = (c: Ctx, userId: string) => {
@@ -173,7 +81,7 @@ export function buildRoutes(deps: Deps): Router {
     const id = newId();
     run("INSERT INTO users (id, email, username, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, email, username, username, hash, iso());
     startSession(c, id);
-    return { user: publicUser(get<Row>("SELECT * FROM users WHERE id = ?", id)!) };
+    return { user: person(get<Row>("SELECT * FROM users WHERE id = ?", id)!) };
   }, false);
 
   r.add("POST", "/api/auth/login", async (c) => {
@@ -185,7 +93,7 @@ export function buildRoutes(deps: Deps): Router {
     if (!user || !ok) throw new HttpError(401, "That email/username and password don't match.");
     loginNameLimit.reset(login);
     startSession(c, user.id as string);
-    return { user: publicUser(user) };
+    return { user: person(user) };
   }, false);
 
   r.add("POST", "/api/auth/logout", (c) => {
@@ -197,11 +105,18 @@ export function buildRoutes(deps: Deps): Router {
   // ---------------------------------------------------------------- me
   r.add("GET", "/api/me", (c) => {
     const u = get<Row>("SELECT * FROM users WHERE id = ?", me(c))!;
-    const groups = all<Row>(
-      "SELECT g.id, g.name, g.currency, gm.role FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id = ? ORDER BY gm.joined_at, gm.rowid", me(c));
-    const unread = get<{ n: number }>("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read_at IS NULL", me(c))!.n;
-    const owe = get<{ n: number }>("SELECT COUNT(*) n FROM payments WHERE from_user = ? AND status = 'unpaid'", me(c))!.n;
-    return { user: { ...publicUser(u), email: u.email }, groups, unread, openPayments: owe, methods: methodsFor(me(c)) };
+    const count = (sql: string, ...p: unknown[]) => get<{ n: number }>(sql, ...p)!.n;
+    return {
+      user: { ...person(u), email: u.email as string },
+      etransfer: etransferOf(me(c)),
+      counts: {
+        friendRequests: count("SELECT COUNT(*) n FROM friendships WHERE status = 'pending' AND requested_by != ? AND (user_low = ? OR user_high = ?)", me(c), me(c), me(c)),
+        toPay: count("SELECT COUNT(*) n FROM transfers WHERE from_user = ? AND status = 'unpaid'", me(c)),
+        toConfirm: count("SELECT COUNT(*) n FROM transfers WHERE to_user = ? AND status = 'sent'", me(c)),
+        chipsNeeded: count(`SELECT COUNT(*) n FROM rooms ro JOIN room_players rp ON rp.room_id = ro.id AND rp.user_id = ?
+          WHERE ro.status = 'counting' AND NOT EXISTS (SELECT 1 FROM chip_counts cc WHERE cc.room_id = ro.id AND cc.pid = rp.pid)`, me(c)),
+      },
+    };
   });
 
   r.add("PATCH", "/api/me", (c) => {
@@ -211,24 +126,17 @@ export function buildRoutes(deps: Deps): Router {
     return { ok: true };
   });
 
-  r.add("PUT", "/api/me/payment-methods", (c) => {
-    const list = c.body.methods;
-    if (!Array.isArray(list) || list.length > PAYMENT_METHODS.length) throw bad("Send a list of payment methods.");
-    const clean = list.map((m: Record<string, unknown>) => {
-      const kind = oneOf(m.kind, "kind", PAYMENT_METHODS.map((x) => x.kind));
-      const v = validateHandle(kind, typeof m.handle === "string" ? m.handle : "");
-      if (!v.ok) throw bad(`${PAYMENT_METHODS.find((x) => x.kind === kind)!.label}: ${v.message}`, kind);
-      return { kind, handle: v.value, autodeposit: kind === "interac" && m.autodeposit === true, preferred: m.preferred === true };
-    });
-    if (new Set(clean.map((m) => m.kind)).size !== clean.length) throw bad("Each method can only be added once.");
-    if (clean.filter((m) => m.preferred).length > 1) throw bad("Pick one preferred method.");
-    if (clean.length && !clean.some((m) => m.preferred)) clean[0]!.preferred = true;
-    tx(db, () => {
-      run("DELETE FROM payment_methods WHERE user_id = ?", me(c));
-      for (const m of clean) run("INSERT INTO payment_methods (user_id, kind, handle, autodeposit, preferred) VALUES (?, ?, ?, ?, ?)", me(c), m.kind, m.handle, m.autodeposit ? 1 : 0, m.preferred ? 1 : 0);
-      for (const g of all<{ group_id: string }>("SELECT group_id FROM group_members WHERE user_id = ?", me(c))) bump(g.group_id);
-    });
-    return { methods: methodsFor(me(c)) };
+  r.add("PUT", "/api/me/etransfer", (c) => {
+    const raw = typeof c.body.handle === "string" ? c.body.handle.trim() : "";
+    if (!raw) {
+      run("DELETE FROM payment_methods WHERE user_id = ? AND kind = 'interac'", me(c));
+      return { etransfer: null };
+    }
+    const v = validateHandle("interac", raw);
+    if (!v.ok) throw bad(v.message ?? "Enter the email or mobile number you use for e-Transfer.", "handle");
+    run(`INSERT INTO payment_methods (user_id, kind, handle, autodeposit, preferred) VALUES (?, 'interac', ?, ?, 1)
+         ON CONFLICT (user_id, kind) DO UPDATE SET handle = excluded.handle, autodeposit = excluded.autodeposit`, me(c), v.value, c.body.autodeposit === true ? 1 : 0);
+    return { etransfer: etransferOf(me(c)) };
   });
 
   r.add("POST", "/api/me/password", async (c) => {
@@ -243,433 +151,473 @@ export function buildRoutes(deps: Deps): Router {
     return { ok: true };
   });
 
-  r.add("GET", "/api/me/export", (c) => {
-    const u = get<Row>("SELECT id, email, username, display_name, created_at FROM users WHERE id = ?", me(c));
-    return {
-      exportedAt: iso(), user: u, paymentMethods: methodsFor(me(c)),
-      groups: all("SELECT g.id, g.name, gm.role, gm.joined_at FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id = ?", me(c)),
-      sessions: sessionsForUser(me(c)),
-      entriesILogged: all("SELECT game_id, pid, kind, amount_cents, corrects_entry_id, note, created_at FROM entries WHERE created_by = ?", me(c)),
-      payments: all("SELECT * FROM payments WHERE from_user = ? OR to_user = ?", me(c), me(c)),
-      lessons: all("SELECT lesson_id, best_score, completed_at FROM lesson_progress WHERE user_id = ?", me(c)),
-    };
-  });
+  r.add("GET", "/api/me/export", (c) => ({
+    exportedAt: iso(),
+    user: get("SELECT id, email, username, display_name, created_at FROM users WHERE id = ?", me(c)),
+    etransfer: etransferOf(me(c)),
+    friends: all("SELECT * FROM friendships WHERE user_low = ? OR user_high = ?", me(c), me(c)),
+    groups: all("SELECT g.id, g.name, gm.role, gm.joined_at FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id = ?", me(c)),
+    games: all(`SELECT ro.id, ro.name, ro.currency, ro.status, ro.created_at, rp.buy_ins, rp.chips, rp.in_cents, rp.out_cents, rp.net_cents
+                FROM room_players rp JOIN rooms ro ON ro.id = rp.room_id WHERE rp.user_id = ?`, me(c)),
+    transfers: all("SELECT * FROM transfers WHERE from_user = ? OR to_user = ?", me(c), me(c)),
+    lessons: all("SELECT lesson_id, best_score, completed_at FROM lesson_progress WHERE user_id = ?", me(c)),
+  }));
 
   r.add("DELETE", "/api/me", async (c) => {
     const u = get<Row>("SELECT * FROM users WHERE id = ?", me(c))!;
     if (!(await verifyPassword(typeof c.body.password === "string" ? c.body.password : "", u.password_hash as string))) throw bad("Your password isn't right.", "password");
-    const owned = get<{ n: number }>(
-      "SELECT COUNT(*) n FROM group_members gm WHERE gm.user_id = ? AND gm.role = 'owner' AND (SELECT COUNT(*) FROM group_members x WHERE x.group_id = gm.group_id) > 1", me(c))!.n;
-    if (owned) throw bad("You own a group with other members. Hand it over or remove them first.");
     tx(db, () => {
-      // Game history stays (friends' stats depend on it); personal details are removed.
+      // Game history stays (friends' results depend on it); personal details go.
       run("UPDATE users SET email = ?, username = ?, display_name = 'Deleted player', password_hash = NULL, deleted_at = ? WHERE id = ?",
         `deleted-${u.id}@deleted.invalid`, `deleted_${(u.id as string).slice(0, 10)}`, iso(), u.id);
-      run("DELETE FROM sessions WHERE user_id = ?", u.id);
-      run("DELETE FROM payment_methods WHERE user_id = ?", u.id);
-      run("DELETE FROM notifications WHERE user_id = ?", u.id);
-      run("DELETE FROM lesson_progress WHERE user_id = ?", u.id);
-      run("DELETE FROM trainer_stats WHERE user_id = ?", u.id);
-      for (const g of all<{ group_id: string }>("SELECT group_id FROM group_members WHERE user_id = ?", u.id)) bump(g.group_id);
-      run("DELETE FROM group_members WHERE user_id = ?", u.id);
-      run("DELETE FROM groups WHERE created_by = ? AND id NOT IN (SELECT group_id FROM games) AND id NOT IN (SELECT group_id FROM group_members)", u.id);
+      for (const t of ["sessions", "payment_methods", "lesson_progress", "trainer_stats"]) run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
+      run("DELETE FROM friendships WHERE user_low = ? OR user_high = ?", u.id, u.id);
+      for (const g of all<{ group_id: string }>("SELECT group_id FROM group_members WHERE user_id = ?", u.id)) leaveGroup(g.group_id, u.id as string);
     });
     c.setCookie(SESSION_COOKIE, "", { maxAge: 0, secure: deps.secureCookies });
     return { ok: true };
   });
 
-  r.add("GET", "/api/me/sessions", (c) => ({ sessions: sessionsForUser(me(c)) }));
+  // ---------------------------------------------------------------- friends
+  r.add("GET", "/api/friends", (c) => {
+    const rows = all<Row>(
+      `SELECT f.*, u.id AS uid, u.username, u.display_name, u.deleted_at FROM friendships f
+       JOIN users u ON u.id = CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END
+       WHERE f.user_low = ? OR f.user_high = ? ORDER BY u.display_name COLLATE NOCASE`, me(c), me(c), me(c));
+    const p = (x: Row) => ({ id: x.uid as string, username: x.username as string, displayName: nameOf(x) });
+    return {
+      friends: rows.filter((x) => x.status === "accepted").map(p),
+      incoming: rows.filter((x) => x.status === "pending" && x.requested_by !== me(c)).map(p),
+      outgoing: rows.filter((x) => x.status === "pending" && x.requested_by === me(c)).map(p),
+    };
+  });
 
-  // ---------------------------------------------------------------- notifications
-  r.add("GET", "/api/notifications", (c) => ({
-    notifications: all("SELECT id, text, link, created_at AS createdAt, read_at AS readAt FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50", me(c)),
-  }));
-  r.add("POST", "/api/notifications/read", (c) => {
-    run("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL", iso(), me(c));
+  r.add("POST", "/api/friends/request", (c) => {
+    if (!friendLimit.take(me(c))) throw new HttpError(429, "That's a lot of requests. Try again in a bit.");
+    const username = str(c.body.username, "username", 40).replace(/^@/, "");
+    const other = get<Row>("SELECT * FROM users WHERE username = ? AND deleted_at IS NULL", username);
+    if (!other) throw bad("Nobody has that username. Check the spelling with your friend.", "username");
+    if (other.id === me(c)) throw bad("That's you!", "username");
+    const [lo, hi] = pair(me(c), other.id as string);
+    const f = get<Row>("SELECT * FROM friendships WHERE user_low = ? AND user_high = ?", lo, hi);
+    if (f?.status === "accepted") return { status: "friends", friend: person(other) };
+    if (f && f.requested_by !== me(c)) {
+      run("UPDATE friendships SET status = 'accepted', accepted_at = ? WHERE user_low = ? AND user_high = ?", iso(), lo, hi);
+      return { status: "friends", friend: person(other) };
+    }
+    if (!f) run("INSERT INTO friendships (user_low, user_high, requested_by, status, created_at) VALUES (?, ?, ?, 'pending', ?)", lo, hi, me(c), iso());
+    return { status: "requested", friend: person(other) };
+  });
+
+  r.add("POST", "/api/friends/:id/accept", (c) => {
+    const [lo, hi] = pair(me(c), c.params.id!);
+    const f = get<Row>("SELECT * FROM friendships WHERE user_low = ? AND user_high = ?", lo, hi);
+    if (!f || f.requested_by === me(c)) throw notFound("No friend request from that person.");
+    run("UPDATE friendships SET status = 'accepted', accepted_at = COALESCE(accepted_at, ?) WHERE user_low = ? AND user_high = ?", iso(), lo, hi);
+    return { ok: true };
+  });
+
+  // Decline a request, cancel your own, or remove a friend.
+  r.add("DELETE", "/api/friends/:id", (c) => {
+    const [lo, hi] = pair(me(c), c.params.id!);
+    run("DELETE FROM friendships WHERE user_low = ? AND user_high = ?", lo, hi);
     return { ok: true };
   });
 
   // ---------------------------------------------------------------- groups
-  const inviteCode = () => {
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = Buffer.from(newId(8), "base64url");
-    return [...bytes].slice(0, 8).map((b) => alphabet[b % alphabet.length]).join("");
+  function membership(groupId: string, userId: string) {
+    const m = get<{ role: string }>("SELECT role FROM group_members WHERE group_id = ? AND user_id = ?", groupId, userId);
+    if (!m) throw notFound("Group not found, or you're not in it.");
+    return m;
+  }
+  function leaveGroup(groupId: string, userId: string) {
+    const m = get<{ role: string }>("SELECT role FROM group_members WHERE group_id = ? AND user_id = ?", groupId, userId);
+    if (!m) return;
+    run("DELETE FROM group_members WHERE group_id = ? AND user_id = ?", groupId, userId);
+    const next = get<{ user_id: string }>("SELECT user_id FROM group_members WHERE group_id = ? ORDER BY joined_at, rowid LIMIT 1", groupId);
+    if (!next) run("DELETE FROM groups WHERE id = ?", groupId);
+    else if (m.role === "owner") run("UPDATE group_members SET role = 'owner' WHERE group_id = ? AND user_id = ?", groupId, next.user_id);
+  }
+  const friendIds = (raw: unknown, field: string) => {
+    if (raw == null) return [];
+    if (!Array.isArray(raw) || raw.length > MAX_PLAYERS || raw.some((x) => typeof x !== "string")) throw bad("Send a list of friends.", field);
+    return [...new Set(raw as string[])];
   };
+
+  r.add("GET", "/api/groups", (c) => ({
+    groups: all(`SELECT g.id, g.name, g.currency, gm.role, (SELECT COUNT(*) FROM group_members x WHERE x.group_id = g.id) AS members,
+                 (SELECT COUNT(*) FROM rooms ro WHERE ro.group_id = g.id AND ro.status = 'settled') AS games
+                 FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id = ? ORDER BY g.name COLLATE NOCASE`, me(c)),
+  }));
 
   r.add("POST", "/api/groups", (c) => {
     const name = str(c.body.name, "name", 40);
     if (!name) throw bad("Give your group a name.", "name");
     const currency = oneOf(c.body.currency ?? "CAD", "currency", ["CAD", "USD"] as const);
+    const members = friendIds(c.body.memberIds, "memberIds").filter((id) => id !== me(c));
+    for (const id of members) if (!areFriends(me(c), id)) throw bad("You can only add people who are your friends.", "memberIds");
     const id = newId();
     tx(db, () => {
-      run("INSERT INTO groups (id, name, currency, invite_code, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, name, currency, inviteCode(), me(c), iso());
+      run("INSERT INTO groups (id, name, currency, created_by, created_at) VALUES (?, ?, ?, ?, ?)", id, name, currency, me(c), iso());
       run("INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", id, me(c), iso());
+      for (const m of members) run("INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", id, m, iso());
     });
     return { id };
-  });
-
-  r.add("POST", "/api/groups/join", (c) => {
-    const code = str(c.body.code, "code", 20).toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const g = get<Row>("SELECT * FROM groups WHERE invite_code = ?", code);
-    if (!g) throw bad("That invite code doesn't match a group.", "code");
-    if (!get("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", g.id, me(c))) {
-      tx(db, () => {
-        run("INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", g.id, me(c), iso());
-        const u = get<Row>("SELECT display_name FROM users WHERE id = ?", me(c))!;
-        notify(g.created_by as string, `${u.display_name} joined ${g.name}.`, `#/group/${g.id}`);
-        bump(g.id as string);
-      });
-    }
-    return { id: g.id };
   });
 
   r.add("GET", "/api/groups/:id", (c) => {
     const m = membership(c.params.id!, me(c));
     const g = get<Row>("SELECT * FROM groups WHERE id = ?", c.params.id)!;
-    const members = all<Row>(
-      "SELECT u.*, gm.role, gm.on_board, gm.joined_at FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = ? ORDER BY gm.joined_at, gm.rowid", g.id,
-    ).map((u) => ({ ...publicUser(u), role: u.role, onBoard: !!u.on_board, methods: methodsFor(u.id as string) }));
-    const games = all<Row>(
-      `SELECT g.*, (SELECT COUNT(*) FROM game_players gp WHERE gp.game_id = g.id) AS n,
-        (SELECT out_cents + adj_cents - in_cents FROM game_players gp WHERE gp.game_id = g.id AND gp.user_id = ?) AS my_net
-       FROM games g WHERE g.group_id = ? ORDER BY g.started_at DESC`, me(c), g.id,
-    ).map((x) => ({ id: x.id, name: x.name, status: x.status, verified: !!x.verified, startedAt: x.started_at, endedAt: x.ended_at, players: x.n, myNet: x.my_net, settleMode: x.settle_mode }));
-    return { group: { id: g.id, name: g.name, currency: g.currency, inviteCode: g.invite_code, version: g.version, myRole: m.role, onBoard: !!m.on_board }, members, games };
+    const members = all<Row>("SELECT u.*, gm.role FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = ? ORDER BY gm.joined_at, gm.rowid", g.id);
+    const rooms = all<Row>("SELECT * FROM rooms WHERE group_id = ? ORDER BY created_at DESC LIMIT 50", g.id);
+    // Leaderboard: profit/loss over every settled game in this group.
+    const rows = all<Row>(
+      `SELECT rp.user_id, ro.id AS room_id, rp.net_cents FROM room_players rp JOIN rooms ro ON ro.id = rp.room_id
+       WHERE ro.group_id = ? AND ro.status = 'settled' AND rp.user_id IS NOT NULL`, g.id);
+    const stats = new Map<string, { games: number; wins: number; net: number; best: number; worst: number }>();
+    for (const x of rows) {
+      const s = stats.get(x.user_id as string) ?? { games: 0, wins: 0, net: 0, best: -Infinity, worst: Infinity };
+      const n = x.net_cents as number;
+      s.games++; s.net += n; if (n > 0) s.wins++; s.best = Math.max(s.best, n); s.worst = Math.min(s.worst, n);
+      stats.set(x.user_id as string, s);
+    }
+    const userIds = new Set([...members.map((u) => u.id as string), ...stats.keys()]);
+    const users = new Map(all<Row>(`SELECT * FROM users WHERE id IN (${[...userIds].map(() => "?").join(",") || "''"})`, ...userIds).map((u) => [u.id as string, u]));
+    const board = [...userIds].map((id) => {
+      const s = stats.get(id);
+      return { userId: id, displayName: users.get(id) ? nameOf(users.get(id)!) : "Player", games: s?.games ?? 0, wins: s?.wins ?? 0, netCents: s?.net ?? 0,
+        bestCents: s ? s.best : null, worstCents: s ? s.worst : null, avgCents: s ? Math.round(s.net / s.games) : null, member: members.some((u) => u.id === id) };
+    }).sort((a, b) => (b.games ? 1 : 0) - (a.games ? 1 : 0) || b.netCents - a.netCents || b.games - a.games || a.displayName.localeCompare(b.displayName));
+    return {
+      group: { id: g.id, name: g.name, currency: g.currency, myRole: m.role },
+      members: members.map((u) => ({ ...person(u), role: u.role as string, isFriend: u.id === me(c) || areFriends(me(c), u.id as string) })),
+      rooms: rooms.map((ro) => roomSummary(ro, me(c))),
+      leaderboard: board,
+      settledGames: new Set(rows.map((x) => x.room_id)).size,
+    };
   });
 
-  r.add("GET", "/api/groups/:id/version", (c) => {
+  r.add("POST", "/api/groups/:id/members", (c) => {
     membership(c.params.id!, me(c));
-    return { version: get<{ version: number }>("SELECT version FROM groups WHERE id = ?", c.params.id)!.version };
-  });
-
-  r.add("PATCH", "/api/groups/:id/me", (c) => {
-    membership(c.params.id!, me(c));
-    run("UPDATE group_members SET on_board = ? WHERE group_id = ? AND user_id = ?", c.body.onBoard === true ? 1 : 0, c.params.id, me(c));
-    bump(c.params.id!);
+    const userId = str(c.body.userId, "userId", 40);
+    if (!areFriends(me(c), userId)) throw bad("You can only add your friends.", "userId");
+    if (get("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", c.params.id, userId)) throw bad("Already in the group.");
+    run("INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", c.params.id, userId, iso());
     return { ok: true };
   });
 
-  r.add("POST", "/api/groups/:id/leave", (c) => {
+  r.add("DELETE", "/api/groups/:id/members/:userId", (c) => {
     const m = membership(c.params.id!, me(c));
-    const others = get<{ n: number }>("SELECT COUNT(*) n FROM group_members WHERE group_id = ? AND user_id != ?", c.params.id, me(c))!.n;
-    if (m.role === "owner" && others > 0) throw bad("Owners can't leave while others are in the group.");
-    run("DELETE FROM group_members WHERE group_id = ? AND user_id = ?", c.params.id, me(c));
-    bump(c.params.id!);
+    const target = c.params.userId!;
+    if (target !== me(c) && m.role !== "owner") throw forbidden("Only the group owner can remove people.");
+    tx(db, () => leaveGroup(c.params.id!, target));
     return { ok: true };
   });
 
-  r.add("GET", "/api/groups/:id/leaderboard", (c) => {
-    membership(c.params.id!, me(c));
-    const metric = oneOf(c.query.get("metric") ?? "edge", "metric", ["edge", "hours", "winRate", "bbPerHour", "reliability"] as const) as RankMetric;
-    const now = deps.now();
-    const members = all<Row>("SELECT u.*, gm.on_board FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = ?", c.params.id);
-    const candidates = members.map((u) => {
-      const ses = sessionsForUser(u.id as string, c.params.id).filter((s) => s.verified);
-      const edge = computeEdgeScore(ses, { now });
-      const st = computeStats(ses);
-      const reliability = edge.status === "ready" ? edge.components.find((x) => x.key === "reliability")?.value : undefined;
+  // ---------------------------------------------------------------- game rooms
+  function roomAccess(roomId: string, userId: string) {
+    const ro = get<Row>("SELECT * FROM rooms WHERE id = ?", roomId);
+    if (!ro) throw notFound("Game not found.");
+    const player = get<Row>("SELECT * FROM room_players WHERE room_id = ? AND user_id = ?", roomId, userId);
+    const inGroup = ro.group_id ? !!get("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", ro.group_id, userId) : false;
+    if (!player && !inGroup && ro.host_id !== userId) throw notFound("Game not found, or you're not in it.");
+    return { ro, pid: (player?.pid as string | undefined) ?? null, isHost: ro.host_id === userId };
+  }
+  const bump = (roomId: string) => run("UPDATE rooms SET version = version + 1 WHERE id = ?", roomId);
+  const playersOf = (roomId: string) => all<Row>(
+    "SELECT rp.*, u.username, u.display_name, u.deleted_at FROM room_players rp LEFT JOIN users u ON u.id = rp.user_id WHERE room_id = ? ORDER BY rp.joined_at, rp.rowid", roomId);
+  const playerName = (p: Row) => (p.guest_name as string) ?? nameOf(p);
+  const buyInCounts = (roomId: string) => new Map(all<{ pid: string; n: number }>("SELECT pid, SUM(delta) n FROM room_buyins WHERE room_id = ? GROUP BY pid", roomId).map((x) => [x.pid, x.n]));
+  const latestChips = (roomId: string) => {
+    const out = new Map<string, { chips: number; at: string; by: string }>();
+    for (const x of all<Row>("SELECT * FROM chip_counts WHERE room_id = ? ORDER BY created_at, rowid", roomId)) out.set(x.pid as string, { chips: x.chips as number, at: x.created_at as string, by: x.created_by as string });
+    return out;
+  };
+  const roomSettings = (ro: Row) => ({
+    id: ro.id as string, code: ro.code as string, name: ro.name as string, hostId: ro.host_id as string, groupId: (ro.group_id as string) ?? null,
+    currency: ro.currency as string, buyInCents: ro.buy_in_cents as number, chipsPerBuyIn: ro.chips_per_buy_in as number,
+    maxRebuys: (ro.max_rebuys as number | null) ?? null, smallBlindCents: ro.small_blind as number, bigBlindCents: ro.big_blind as number,
+    settleMode: ro.settle_mode as "smart" | "host", status: ro.status as "open" | "counting" | "settled",
+    createdAt: ro.created_at as string, endedAt: (ro.ended_at as string) ?? null, settledAt: (ro.settled_at as string) ?? null,
+    version: ro.version as number, chipNote: (ro.chip_note as string) ?? null,
+  });
+  function roomSummary(ro: Row, userId: string) {
+    const mine = get<Row>("SELECT * FROM room_players WHERE room_id = ? AND user_id = ?", ro.id, userId);
+    const players = get<{ n: number }>("SELECT COUNT(*) n FROM room_players WHERE room_id = ?", ro.id)!.n;
+    return { ...roomSettings(ro), players, myNetCents: (mine?.net_cents as number | null) ?? null, imIn: !!mine };
+  }
+
+  function roomDto(roomId: string, userId: string) {
+    const { ro, pid, isHost } = roomAccess(roomId, userId);
+    const ps = playersOf(roomId);
+    const buys = buyInCounts(roomId);
+    const chips = latestChips(roomId);
+    const settled = ro.status === "settled";
+    const players = ps.map((p) => {
+      const buyIns = settled ? (p.buy_ins as number) : (buys.get(p.pid as string) ?? 0);
+      const c = settled ? { chips: p.chips as number, at: null } : chips.get(p.pid as string);
       return {
-        userId: u.id as string, displayName: u.display_name as string, optedIn: !!u.on_board, verifiedSessions: ses.length, verifiedHours: st.hours,
-        minimumSampleMet: edge.status === "ready",
-        metrics: {
-          edge: edge.status === "ready" ? edge.score : undefined, hours: Math.round(st.hours * 10) / 10,
-          winRate: ses.length ? Math.round(st.winRate * 100) : undefined,
-          bbPerHour: st.bbPerHour === undefined ? undefined : Math.round(st.bbPerHour * 10) / 10,
-          reliability: reliability === undefined ? undefined : Math.round(reliability),
-        },
+        pid: p.pid as string, userId: (p.user_id as string) ?? null, name: playerName(p), username: (p.username as string) ?? null, isGuest: !p.user_id,
+        buyIns, inCents: buyIns * (ro.buy_in_cents as number), chips: c?.chips ?? null, countedAt: c?.at ?? null,
+        outCents: settled ? (p.out_cents as number) : null, netCents: settled ? (p.net_cents as number) : null,
       };
     });
-    const rows = buildLeaderboard(candidates, { metric, scope: "room" });
-    const progress = candidates.find((x) => x.userId === me(c));
-    return { metric, rows, me: progress ? { optedIn: progress.optedIn, sessions: progress.verifiedSessions, hours: progress.verifiedHours, ready: progress.minimumSampleMet } : null };
+    const totalBuyIns = players.reduce((a, p) => a + p.buyIns, 0);
+    const chipsInPlay = totalBuyIns * (ro.chips_per_buy_in as number);
+    const chipsCounted = players.reduce((a, p) => a + (p.chips ?? 0), 0);
+    const transfers = all<Row>("SELECT * FROM transfers WHERE room_id = ? ORDER BY idx", roomId).map((t) => transferDto(t, ro));
+    let explanation: string[] = [];
+    if (settled) {
+      const nets = players.map((p) => ({ playerId: p.pid, netCents: p.netCents! }));
+      explanation = ro.settle_mode === "smart" ? settleSmart(nets).explanation
+        : [`Everyone settles with the host: ${transfers.length} transfer${transfers.length === 1 ? "" : "s"}.`];
+    }
+    return {
+      room: { ...roomSettings(ro), memo: settlementMemo(APP_NAME, new Date(ro.created_at as string)) },
+      players,
+      totals: { buyIns: totalBuyIns, potCents: totalBuyIns * (ro.buy_in_cents as number), chipsInPlay, chipsCounted,
+        allCounted: players.every((p) => p.chips !== null), difference: chipsCounted - chipsInPlay },
+      transfers,
+      explanation,
+      me: { userId, pid, isHost },
+    };
+  }
+
+  function transferDto(t: Row, ro?: Row) {
+    return {
+      id: t.id as string, roomId: t.room_id as string, roomName: (ro?.name ?? t.room_name) as string,
+      from: t.from_pid as string, to: t.to_pid as string, fromUser: (t.from_user as string) ?? null, toUser: (t.to_user as string) ?? null,
+      fromName: t.from_name as string, toName: t.to_name as string, amountCents: t.amount_cents as number, currency: t.currency as string,
+      status: t.status as "unpaid" | "sent" | "received", sentAt: (t.sent_at as string) ?? null, receivedAt: (t.received_at as string) ?? null,
+      etransfer: etransferOf((t.to_user as string) ?? null),
+      memo: settlementMemo(APP_NAME, new Date((ro?.created_at ?? t.room_created) as string)),
+    };
+  }
+
+  r.add("GET", "/api/rooms", (c) => {
+    const rooms = all<Row>(
+      `SELECT DISTINCT ro.* FROM rooms ro LEFT JOIN room_players rp ON rp.room_id = ro.id
+       WHERE rp.user_id = ? OR ro.host_id = ? ORDER BY ro.created_at DESC LIMIT 60`, me(c), me(c));
+    const transfers = all<Row>(
+      `SELECT t.*, ro.name AS room_name, ro.created_at AS room_created FROM transfers t JOIN rooms ro ON ro.id = t.room_id
+       WHERE (t.from_user = ? OR t.to_user = ?) AND t.status != 'received' ORDER BY ro.created_at DESC, t.idx`, me(c), me(c));
+    return {
+      live: rooms.filter((x) => x.status !== "settled").map((x) => roomSummary(x, me(c))),
+      past: rooms.filter((x) => x.status === "settled").map((x) => roomSummary(x, me(c))),
+      transfers: transfers.map((t) => transferDto(t)),
+    };
   });
 
-  // ---------------------------------------------------------------- games
-  r.add("POST", "/api/groups/:id/games", (c) => {
-    membership(c.params.id!, me(c));
-    const grp = get<Row>("SELECT * FROM groups WHERE id = ?", c.params.id)!;
-    const name = (optStr(c.body.name, "name", 60) ?? "").trim() || "Game night";
-    const buyIn = int(c.body.defaultBuyInCents, "defaultBuyInCents", 1, 1_000_000);
-    const bb = int(c.body.bigBlindCents ?? 0, "bigBlindCents", 0, 100_000);
-    const chip = int(c.body.centsPerChip ?? 0, "centsPerChip", 0, 100_000);
-    const list = Array.isArray(c.body.players) ? (c.body.players as Record<string, unknown>[]) : [];
-    if (list.length < 2 || list.length > 12) throw bad("A game needs 2 to 12 players.");
-    const memberIds = new Set(all<{ user_id: string }>("SELECT user_id FROM group_members WHERE group_id = ?", c.params.id).map((x) => x.user_id));
-    const seen = new Set<string>();
-    const ps = list.map((p) => {
-      if (typeof p.userId === "string") {
-        if (!memberIds.has(p.userId)) throw bad("Everyone with an account has to be in the group first.");
-        if (seen.has(p.userId)) throw bad("A player is listed twice.");
-        seen.add(p.userId);
-        return { pid: p.userId, userId: p.userId, guest: null as string | null };
-      }
-      const guest = str(p.guestName, "guestName", 30);
-      if (!guest) throw bad("Guests need a name.");
-      return { pid: "g_" + newId(6), userId: null, guest };
-    });
+  r.add("POST", "/api/rooms", (c) => {
+    const name = optStr(c.body.name, "name", 60)?.trim() || "Poker night";
+    const groupId = optStr(c.body.groupId, "groupId", 40) ?? null;
+    let currency = oneOf(c.body.currency ?? "CAD", "currency", ["CAD", "USD"] as const);
+    if (groupId) {
+      membership(groupId, me(c));
+      currency = get<{ currency: "CAD" | "USD" }>("SELECT currency FROM groups WHERE id = ?", groupId)!.currency;
+    }
+    const buyIn = int(c.body.buyInCents, "buyInCents", 1, 100_000_00);
+    const chipsPer = int(c.body.chipsPerBuyIn, "chipsPerBuyIn", 1, 1_000_000);
+    const maxRebuys = c.body.maxRebuys == null ? null : int(c.body.maxRebuys, "maxRebuys", 0, 100);
+    const sb = c.body.smallBlindCents == null ? 0 : int(c.body.smallBlindCents, "smallBlindCents", 0, 100_000_00);
+    const bb = c.body.bigBlindCents == null ? 0 : int(c.body.bigBlindCents, "bigBlindCents", 0, 100_000_00);
+    if (bb && sb > bb) throw bad("The small blind can't be bigger than the big blind.", "smallBlindCents");
+    const settleMode = oneOf(c.body.settleMode ?? "smart", "settleMode", ["smart", "host"] as const);
+    const invited = friendIds(c.body.playerIds, "playerIds").filter((id) => id !== me(c));
+    for (const id of invited) {
+      const ok = groupId ? !!get("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", groupId, id) : areFriends(me(c), id);
+      if (!ok) throw bad(groupId ? "Everyone you invite must be in the group." : "You can only invite your friends.", "playerIds");
+    }
+    const guests = Array.isArray(c.body.guests) ? (c.body.guests as unknown[]).map((g) => str(g, "guests", 30).trim()).filter(Boolean) : [];
+    if (1 + invited.length + guests.length > MAX_PLAYERS) throw bad(`A game can have up to ${MAX_PLAYERS} players.`);
     const id = newId();
     const t = iso();
     tx(db, () => {
-      run(`INSERT INTO games (id, group_id, name, currency, status, default_buy_in, big_blind, cents_per_chip, started_at, created_by)
-           VALUES (?, ?, ?, ?, 'live', ?, ?, ?, ?, ?)`, id, grp.id, name, grp.currency, buyIn, bb, chip, t, me(c));
-      for (const p of ps) {
-        run("INSERT INTO game_players (game_id, pid, user_id, guest_name, joined_at) VALUES (?, ?, ?, ?, ?)", id, p.pid, p.userId, p.guest, t);
-        if (c.body.logBuyIns !== false) run("INSERT INTO entries (id, game_id, pid, kind, amount_cents, created_at, created_by) VALUES (?, ?, ?, 'buy_in', ?, ?, ?)", newId(), id, p.pid, buyIn, t, me(c));
-        if (p.userId && p.userId !== me(c)) notify(p.userId, `You're in "${name}" (${grp.name}).`, `#/game/${id}`);
-      }
-      bump(grp.id as string);
+      run(`INSERT INTO rooms (id, code, name, host_id, group_id, currency, buy_in_cents, chips_per_buy_in, max_rebuys, small_blind, big_blind, settle_mode, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`, id, inviteCode(), name, me(c), groupId, currency, buyIn, chipsPer, maxRebuys, sb, bb, settleMode, t);
+      for (const uid of [me(c), ...invited]) addPlayer(id, { userId: uid }, me(c));
+      for (const g of guests) addPlayer(id, { guestName: g }, me(c));
     });
     return { id };
   });
 
-  r.add("GET", "/api/games/:id", (c) => gameDto(loadGame(c.params.id!, me(c)), me(c)));
-
-  r.add("POST", "/api/games/:id/players", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "live") throw bad("This game has ended.");
+  function addPlayer(roomId: string, who: { userId?: string; guestName?: string }, by: string) {
     const t = iso();
-    let pid: string;
-    if (typeof c.body.userId === "string") {
-      membership(g.group_id as string, c.body.userId);
-      if (get("SELECT 1 FROM game_players WHERE game_id = ? AND user_id = ?", g.id, c.body.userId)) throw bad("Already in this game.");
-      pid = c.body.userId;
-    } else {
-      const guest = str(c.body.guestName, "guestName", 30);
-      if (!guest) throw bad("Guests need a name.");
-      pid = "g_" + newId(6);
+    const pid = who.userId ?? "g_" + newId(6);
+    run("INSERT INTO room_players (room_id, pid, user_id, guest_name, joined_at) VALUES (?, ?, ?, ?, ?)", roomId, pid, who.userId ?? null, who.guestName ?? null, t);
+    run("INSERT INTO room_buyins (id, room_id, pid, delta, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)", newId(), roomId, pid, by, t);
+    return pid;
+  }
+
+  r.add("GET", "/api/rooms/:id", (c) => roomDto(c.params.id!, me(c)));
+  r.add("GET", "/api/rooms/:id/version", (c) => ({ version: roomAccess(c.params.id!, me(c)).ro.version }));
+
+  r.add("POST", "/api/rooms/join", (c) => {
+    const code = str(c.body.code, "code", 12).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const ro = get<Row>("SELECT * FROM rooms WHERE code = ?", code);
+    if (!ro) throw bad("No game with that code. Check it with the host.", "code");
+    if (!get("SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ?", ro.id, me(c))) {
+      if (ro.status !== "open") throw bad("This game has already ended.", "code");
+      if (get<{ n: number }>("SELECT COUNT(*) n FROM room_players WHERE room_id = ?", ro.id)!.n >= MAX_PLAYERS) throw bad("This game is full.", "code");
+      tx(db, () => { addPlayer(ro.id as string, { userId: me(c) }, me(c)); bump(ro.id as string); });
     }
-    tx(db, () => {
-      run("INSERT INTO game_players (game_id, pid, user_id, guest_name, joined_at) VALUES (?, ?, ?, ?, ?)",
-        g.id, pid, typeof c.body.userId === "string" ? c.body.userId : null, typeof c.body.userId === "string" ? null : str(c.body.guestName, "guestName", 30), t);
-      run("INSERT INTO entries (id, game_id, pid, kind, amount_cents, note, created_at, created_by) VALUES (?, ?, ?, 'buy_in', ?, 'Late join', ?, ?)",
-        newId(), g.id, pid, g.default_buy_in, t, me(c));
-      if (typeof c.body.userId === "string" && c.body.userId !== me(c)) notify(c.body.userId, `You were added to "${g.name}".`, `#/game/${g.id}`);
-      bump(g.group_id as string);
-    });
+    return { id: ro.id };
+  });
+
+  r.add("POST", "/api/rooms/:id/players", (c) => {
+    const { ro, isHost } = roomAccess(c.params.id!, me(c));
+    if (!isHost) throw forbidden("Only the host can add players.");
+    if (ro.status !== "open") throw bad("You can only add players while the game is on.");
+    if (get<{ n: number }>("SELECT COUNT(*) n FROM room_players WHERE room_id = ?", ro.id)!.n >= MAX_PLAYERS) throw bad("This game is full.");
+    let who: { userId?: string; guestName?: string };
+    if (typeof c.body.userId === "string") {
+      const ok = ro.group_id ? !!get("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?", ro.group_id, c.body.userId) : areFriends(me(c), c.body.userId);
+      if (!ok) throw bad("You can only add your friends or group members.");
+      if (get("SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ?", ro.id, c.body.userId)) throw bad("Already playing.");
+      who = { userId: c.body.userId };
+    } else {
+      const guest = str(c.body.guestName, "guestName", 30).trim();
+      if (!guest) throw bad("Guests need a name.", "guestName");
+      who = { guestName: guest };
+    }
+    const pid = tx(db, () => { const p = addPlayer(ro.id as string, who, me(c)); bump(ro.id as string); return p; });
     return { pid };
   });
 
-  r.add("POST", "/api/games/:id/entries", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "live") throw bad("This game has ended. Entries are locked.");
-    const pid = str(c.body.playerId, "playerId", 40);
-    if (!get("SELECT 1 FROM game_players WHERE game_id = ? AND pid = ?", g.id, pid)) throw bad("That player isn't in this game.");
-    const kind = oneOf(c.body.kind, "kind", ["buy_in", "rebuy", "cash_out"] as const);
-    const amount = int(c.body.amountCents, "amountCents", 0, 10_000_000);
-    const corrects = optStr(c.body.correctsEntryId, "correctsEntryId", 40);
-    const existing = ledger(g.id as string);
-    if (kind === "cash_out" && !corrects && effectiveEntries(existing).some((e) => e.playerId === pid && e.kind === "cash_out")) {
-      throw bad("That player already cashed out. Edit the cash-out instead.");
+  r.add("POST", "/api/rooms/:id/buyin", (c) => {
+    const { ro, pid, isHost } = roomAccess(c.params.id!, me(c));
+    if (ro.status !== "open") throw bad("Buy-ins are closed: the game has ended.");
+    const target = str(c.body.playerId, "playerId", 40);
+    if (!isHost && target !== pid) throw forbidden("You can only add your own rebuys. Ask the host for anyone else.");
+    if (!get("SELECT 1 FROM room_players WHERE room_id = ? AND pid = ?", ro.id, target)) throw bad("That player isn't in this game.");
+    const delta = c.body.delta === -1 ? -1 : 1;
+    const count = buyInCounts(ro.id as string).get(target) ?? 0;
+    if (delta === 1 && ro.max_rebuys != null && count - 1 >= (ro.max_rebuys as number)) {
+      throw bad(ro.max_rebuys === 0 ? "This game doesn't allow rebuys." : `This game allows ${ro.max_rebuys} rebuy${ro.max_rebuys === 1 ? "" : "s"} per player.`);
     }
-    if (!corrects && kind !== "cash_out" && amount === 0) throw bad("Amount must be more than $0.");
-    const entry: LedgerEntry = { id: newId(), playerId: pid, kind, amountCents: amount, createdAt: iso(), createdBy: me(c), correctsEntryId: corrects, note: optStr(c.body.note, "note", 80) };
-    try {
-      validateEntry(entry, existing);
-    } catch (e) {
-      throw bad((e as Error).message);
-    }
+    if (delta === -1 && count <= 1) throw bad("Everyone keeps their first buy-in.");
     tx(db, () => {
-      run("INSERT INTO entries (id, game_id, pid, kind, amount_cents, corrects_entry_id, note, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        entry.id, g.id, pid, kind, amount, corrects ?? null, entry.note ?? null, entry.createdAt, me(c));
-      bump(g.group_id as string);
+      run("INSERT INTO room_buyins (id, room_id, pid, delta, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(), ro.id, target, delta, me(c), iso());
+      bump(ro.id as string);
     });
-    return { id: entry.id };
+    return { buyIns: count + delta };
   });
 
-  r.add("POST", "/api/games/:id/resolve-gap", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "live") throw bad("This game has ended.");
-    const ps = players(g.id as string).map((p) => p.pid as string);
-    const bal = checkBalance(playerTotals(ledger(g.id as string), ps));
-    if (bal.missingCashOuts.length) throw bad("Everyone needs a cash-out before you fix a difference.");
-    if (bal.gapCents === 0) throw bad("The table already balances.");
-    const type = oneOf(c.body.type, "type", ["split_evenly", "assign"] as const);
-    const resolution = type === "assign" ? { type, playerId: str(c.body.playerId, "playerId", 40) } : { type, playerIds: ps };
-    if (resolution.type === "assign" && !ps.includes(resolution.playerId)) throw bad("That player isn't in this game.");
-    const rows = resolveGap(bal.gapCents, resolution, { createdAt: iso(), createdBy: me(c), newId: () => newId() });
-    tx(db, () => {
-      for (const e of rows) run("INSERT INTO entries (id, game_id, pid, kind, amount_cents, note, created_at, created_by) VALUES (?, ?, ?, 'adjustment', ?, ?, ?, ?)",
-        e.id, g.id, e.playerId, e.amountCents, e.note ?? null, e.createdAt, me(c));
-      bump(g.group_id as string);
-    });
+  r.add("POST", "/api/rooms/:id/end", (c) => {
+    const { ro, isHost } = roomAccess(c.params.id!, me(c));
+    if (!isHost) throw forbidden("Only the host can end the game.");
+    if (ro.status !== "open") throw bad("This game has already ended.");
+    run("UPDATE rooms SET status = 'counting', ended_at = ?, version = version + 1 WHERE id = ?", iso(), ro.id);
     return { ok: true };
   });
 
-  r.add("POST", "/api/games/:id/end", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "live") throw bad("This game already ended.");
-    const ps = players(g.id as string);
-    const entries = ledger(g.id as string);
-    const totals = playerTotals(entries, ps.map((p) => p.pid as string));
-    const bal = checkBalance(totals);
-    if (!bal.canFinalize) throw bad("Every player needs a cash-out and the table must balance first.");
-    const mode = oneOf(c.body.settleMode ?? "fewest", "settleMode", ["fewest", "banker", "tab"] as const);
-    if (mode === "tab" && ps.some((p) => !p.user_id)) throw bad("The group tab only works when everyone has an account. Settle guests per game.");
-    const banker = mode === "banker" ? str(c.body.bankerPid, "bankerPid", 40) : null;
-    if (banker && !ps.some((p) => p.pid === banker)) throw bad("The banker must be playing.");
-    const nets = totals.map((t) => ({ playerId: t.playerId, netCents: t.netCents }));
-    const plan = mode === "tab" ? [] : mode === "banker" ? settleWithBanker(nets, banker!) : settleFewestPayments(nets);
-    const endedAt = iso();
-    const live = effectiveEntries(entries);
+  r.add("POST", "/api/rooms/:id/reopen", (c) => {
+    const { ro, isHost } = roomAccess(c.params.id!, me(c));
+    if (!isHost) throw forbidden("Only the host can do that.");
+    if (ro.status !== "counting") throw bad("Only a game that's being counted can go back to playing.");
+    run("UPDATE rooms SET status = 'open', ended_at = NULL, version = version + 1 WHERE id = ?", ro.id);
+    return { ok: true };
+  });
+
+  r.add("POST", "/api/rooms/:id/chips", (c) => {
+    const { ro, pid, isHost } = roomAccess(c.params.id!, me(c));
+    if (ro.status !== "counting") throw bad(ro.status === "open" ? "Chip counts open when the host ends the game." : "This game is settled.");
+    const target = str(c.body.playerId ?? pid ?? "", "playerId", 40);
+    if (!isHost && target !== pid) throw forbidden("You can only enter your own chips. The host can enter them for guests.");
+    if (!get("SELECT 1 FROM room_players WHERE room_id = ? AND pid = ?", ro.id, target)) throw bad("That player isn't in this game.");
+    const chips = int(c.body.chips, "chips", 0, 100_000_000);
     tx(db, () => {
-      for (const t of totals) {
-        const out = live.find((e) => e.playerId === t.playerId && e.kind === "cash_out");
-        run("UPDATE game_players SET in_cents = ?, out_cents = ?, adj_cents = ?, buy_ins = ?, left_at = ? WHERE game_id = ? AND pid = ?",
-          t.boughtInCents, t.cashedOutCents, t.adjustmentCents, t.rebuys + 1, out?.createdAt ?? endedAt, g.id, t.playerId);
-      }
-      run("UPDATE games SET status = 'ended', ended_at = ?, settle_mode = ?, banker_pid = ? WHERE id = ?", endedAt, mode, banker, g.id);
-      const names = new Map(ps.map((p) => [p.pid as string, { user: (p.user_id as string) ?? null, name: playerName(p) }]));
-      insertPayments(g.group_id as string, g.id as string, g.currency as string, plan, names);
+      run("INSERT INTO chip_counts (id, room_id, pid, chips, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(), ro.id, target, chips, me(c), iso());
+      bump(ro.id as string);
+    });
+    // Settle by itself once every count is in and the chips add up.
+    const d = roomDto(ro.id as string, me(c));
+    if (d.totals.allCounted && d.totals.difference === 0) settle(ro.id as string, false);
+    return { settled: get<Row>("SELECT status FROM rooms WHERE id = ?", ro.id)!.status === "settled" };
+  });
+
+  r.add("POST", "/api/rooms/:id/settle", (c) => {
+    const { ro, isHost } = roomAccess(c.params.id!, me(c));
+    if (!isHost) throw forbidden("Only the host can settle the game.");
+    if (ro.status !== "counting") throw bad(ro.status === "open" ? "End the game first so everyone can enter their chips." : "Already settled.");
+    settle(ro.id as string, c.body.acceptDifference === true);
+    return { ok: true };
+  });
+
+  function settle(roomId: string, acceptDifference: boolean) {
+    const ro = get<Row>("SELECT * FROM rooms WHERE id = ?", roomId)!;
+    const ps = playersOf(roomId);
+    const buys = buyInCounts(roomId);
+    const chips = latestChips(roomId);
+    const missing = ps.filter((p) => !chips.has(p.pid as string));
+    if (missing.length) throw bad(`Still waiting for chip counts from ${missing.map(playerName).join(", ")}.`);
+    const totalBuyIns = ps.reduce((a, p) => a + (buys.get(p.pid as string) ?? 0), 0);
+    const inPlay = totalBuyIns * (ro.chips_per_buy_in as number);
+    const counted = ps.reduce((a, p) => a + chips.get(p.pid as string)!.chips, 0);
+    const diff = counted - inPlay;
+    if (diff !== 0 && !acceptDifference) {
+      throw new HttpError(409, `The counts add up to ${counted.toLocaleString("en-CA")} chips but ${inPlay.toLocaleString("en-CA")} were bought. Recount, or settle anyway and share the difference by stack size.`, "difference");
+    }
+    const pot = totalBuyIns * (ro.buy_in_cents as number);
+    const payouts = new Map(chipPayouts(ps.map((p) => ({ playerId: p.pid as string, chips: chips.get(p.pid as string)!.chips })), pot).map((x) => [x.playerId, x.payoutCents]));
+    const nets = ps.map((p) => ({ playerId: p.pid as string, netCents: payouts.get(p.pid as string)! - (buys.get(p.pid as string) ?? 0) * (ro.buy_in_cents as number) }));
+    const plan: Payment[] = ro.settle_mode === "host" ? settleThroughHost(nets, ro.host_id as string) : settleSmart(nets).payments;
+    const byPid = new Map(ps.map((p) => [p.pid as string, p]));
+    const note = diff === 0 ? null
+      : `Counted ${counted.toLocaleString("en-CA")} chips but ${inPlay.toLocaleString("en-CA")} were bought (${diff > 0 ? "+" : ""}${diff.toLocaleString("en-CA")}). The host chose to share the difference in proportion to each stack.`;
+    tx(db, () => {
       for (const p of ps) {
-        if (!p.user_id || p.user_id === me(c)) continue;
-        const t = totals.find((x) => x.playerId === p.pid)!;
-        notify(p.user_id as string, `"${g.name}" ended. You finished ${t.netCents >= 0 ? "+" : ""}${money(t.netCents, g.currency as string)}. Please confirm your numbers.`, `#/game/${g.id}`);
+        const id = p.pid as string;
+        const n = buys.get(id) ?? 0;
+        run("UPDATE room_players SET buy_ins = ?, chips = ?, in_cents = ?, out_cents = ?, net_cents = ? WHERE room_id = ? AND pid = ?",
+          n, chips.get(id)!.chips, n * (ro.buy_in_cents as number), payouts.get(id)!, nets.find((x) => x.playerId === id)!.netCents, roomId, id);
       }
-      bump(g.group_id as string);
+      plan.forEach((pay, i) => {
+        const f = byPid.get(pay.fromPlayerId)!, t = byPid.get(pay.toPlayerId)!;
+        run(`INSERT INTO transfers (id, room_id, idx, from_pid, to_pid, from_user, to_user, from_name, to_name, amount_cents, currency, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid')`,
+          newId(), roomId, i, pay.fromPlayerId, pay.toPlayerId, f.user_id ?? null, t.user_id ?? null, playerName(f), playerName(t), pay.amountCents, ro.currency);
+      });
+      run("UPDATE rooms SET status = 'settled', settled_at = ?, chip_note = ?, version = version + 1 WHERE id = ?", iso(), note, roomId);
     });
-    return { ok: true };
-  });
-
-  r.add("POST", "/api/games/:id/confirm", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "ended") throw bad("You can confirm once the game has ended.");
-    const p = get<Row>("SELECT * FROM game_players WHERE game_id = ? AND user_id = ?", g.id, me(c));
-    if (!p) throw forbidden("Only players in this game can confirm.");
-    tx(db, () => {
-      run("INSERT INTO confirmations (game_id, pid, at) VALUES (?, ?, ?) ON CONFLICT (game_id, pid) DO UPDATE SET at = excluded.at", g.id, p.pid, iso());
-      const v = verification({ ...g, status: "ended" });
-      run("UPDATE games SET verified = ? WHERE id = ?", v.verified ? 1 : 0, g.id);
-      bump(g.group_id as string);
-    });
-    return { ok: true };
-  });
-
-  r.add("DELETE", "/api/games/:id", (c) => {
-    const g = loadGame(c.params.id!, me(c));
-    if (g.status !== "live") throw bad("Finished games are kept so everyone's stats stay right.");
-    const m = membership(g.group_id as string, me(c));
-    if (g.created_by !== me(c) && m.role !== "owner") throw forbidden("Only the person who started the game or the group owner can delete it.");
-    tx(db, () => {
-      run("DELETE FROM entries WHERE game_id = ?", g.id);
-      run("DELETE FROM games WHERE id = ?", g.id);
-      bump(g.group_id as string);
-    });
-    return { ok: true };
-  });
-
-  // ---------------------------------------------------------------- payments
-  function actorFor(p: Row, userId: string): { payer: boolean; receiver: boolean } {
-    const receiver = p.to_user === userId || (!p.to_user && p.from_user !== userId);
-    const payer = p.from_user === userId || (!p.from_user && p.to_user !== userId);
-    return { payer, receiver };
   }
 
-  r.add("GET", "/api/payments", (c) => {
-    const rows = all<Row>(
-      `SELECT p.*, g.name AS game_name, g.ended_at, gr.name AS group_name FROM payments p
-       JOIN groups gr ON gr.id = p.group_id LEFT JOIN games g ON g.id = p.game_id
-       WHERE (p.from_user = ? OR p.to_user = ?) AND p.status != 'cancelled' ORDER BY p.created_at DESC LIMIT 200`, me(c), me(c));
-    const list = rows.map((p) => ({
-      ...paymentRow(p), gameName: (p.game_name as string) ?? "Group tab", groupName: p.group_name as string,
-      memo: p.game_id ? settlementMemo(APP_NAME, new Date(p.ended_at as string)) : `${APP_NAME} group tab`,
-      receiverMethods: p.to_user ? methodsFor(p.to_user as string) : [],
-    }));
-    const open = (dir: "from_user" | "to_user") => rows.filter((p) => p[dir] === me(c) && p.status !== "confirmed_received");
-    const sum = (xs: Row[]) => xs.reduce((a, p) => a + (p.amount_cents as number), 0);
-    return {
-      payments: list,
-      summary: {
-        iOweCents: sum(open("from_user")), owedToMeCents: sum(open("to_user")),
-        medianHoursToPay: timeToPayHours(rows.filter((p) => p.from_user === me(c) && p.ended_at).map((p) => ({ endedAt: p.ended_at as string, receivedAt: p.received_at as string | null }))),
-      },
-    };
-  });
-
-  r.add("POST", "/api/payments/:id/action", (c) => {
-    const p = get<Row>("SELECT * FROM payments WHERE id = ?", c.params.id);
-    if (!p) throw notFound("Payment not found.");
-    membership(p.group_id as string, me(c));
-    const action = oneOf(c.body.action, "action", ["mark_sent", "confirm_received", "undo"] as const);
-    const role = actorFor(p, me(c));
-    let actor: "payer" | "receiver";
-    if (action === "mark_sent") actor = "payer";
-    else if (action === "confirm_received") actor = "receiver";
-    else actor = p.status === "confirmed_received" ? "receiver" : "payer";
-    if ((actor === "payer" && !role.payer) || (actor === "receiver" && !role.receiver)) throw forbidden(actor === "payer" ? "Only the person paying can do that." : "Only the person receiving can do that.");
-    if (p.status === "cancelled") throw bad("This payment was cancelled.");
-    let status: PaymentStatus;
-    try {
-      status = nextPaymentStatus(p.status as PaymentStatus, action, actor);
-    } catch (e) {
-      throw bad((e as Error).message);
-    }
-    const method = action === "mark_sent" ? optStr(c.body.method, "method", 20) ?? null : (p.method as string | null);
-    if (method && !PAYMENT_METHODS.some((m) => m.kind === method)) throw bad("Unknown payment method.");
-    const sentAt = status === "unpaid" ? null : action === "mark_sent" ? iso() : ((p.sent_at as string) ?? (status === "confirmed_received" ? iso() : null));
-    const receivedAt = status === "confirmed_received" ? iso() : null;
+  r.add("DELETE", "/api/rooms/:id", (c) => {
+    const { ro, isHost } = roomAccess(c.params.id!, me(c));
+    if (!isHost) throw forbidden("Only the host can delete the game.");
+    if (ro.status === "settled") throw bad("Settled games are kept so the leaderboard stays right.");
     tx(db, () => {
-      run("UPDATE payments SET status = ?, method = ?, sent_at = ?, received_at = ? WHERE id = ?", status, method, sentAt, receivedAt, p.id);
-      const amt = money(p.amount_cents as number, p.currency as string);
-      if (action === "mark_sent") notify(p.to_user as string, `${p.from_name} says they sent you ${amt}. Tap "Got it" once it arrives.`, "#/payments");
-      if (action === "confirm_received") notify(p.from_user as string, `${p.to_name} confirmed your ${amt} payment. You're square.`, "#/payments");
-      bump(p.group_id as string);
-    });
-    return { status };
-  });
-
-  r.add("POST", "/api/payments/:id/remind", (c) => {
-    const p = get<Row>("SELECT * FROM payments WHERE id = ?", c.params.id);
-    if (!p) throw notFound("Payment not found.");
-    membership(p.group_id as string, me(c));
-    if (p.to_user !== me(c)) throw forbidden("Only the person who's owed can send a reminder.");
-    if (!p.from_user) throw bad("Guests don't have accounts. Remind them yourself.");
-    if (p.status !== "unpaid") throw bad("They've already marked it sent.");
-    const sent = all<{ sent_at: string }>("SELECT sent_at FROM reminders WHERE payment_id = ?", p.id).map((x) => x.sent_at);
-    if (!canSendReminder(sent, deps.now())) throw new HttpError(429, sent.length >= 3 ? "You've sent the maximum of 3 reminders." : "You can send one reminder per day.");
-    tx(db, () => {
-      run("INSERT INTO reminders (payment_id, sent_at, sent_by) VALUES (?, ?, ?)", p.id, iso(), me(c));
-      notify(p.from_user as string, `Friendly reminder from ${p.to_name}: ${money(p.amount_cents as number, p.currency as string)} is still open.`, "#/payments");
+      for (const t of ["room_buyins", "chip_counts", "room_players"]) run(`DELETE FROM ${t} WHERE room_id = ?`, ro.id);
+      run("DELETE FROM rooms WHERE id = ?", ro.id);
     });
     return { ok: true };
   });
 
-  // ---------------------------------------------------------------- group tab
-  function tabData(groupId: string) {
-    const games = all<Row>("SELECT id FROM games WHERE group_id = ? AND status = 'ended' AND settle_mode = 'tab'", groupId);
-    const nets = games.map((g) => all<Row>("SELECT pid, out_cents + adj_cents - in_cents AS net FROM game_players WHERE game_id = ?", g.id)
-      .map((p) => ({ playerId: p.pid as string, netCents: p.net as number })));
-    const pays = all<Row>("SELECT * FROM payments WHERE group_id = ? AND game_id IS NULL AND status != 'cancelled' ORDER BY created_at, idx", groupId);
-    const tabPays = pays.map((p) => ({ fromPlayerId: p.from_pid as string, toPlayerId: p.to_pid as string, amountCents: p.amount_cents as number, status: p.status as PaymentStatus }));
-    return { nets, pays, tabPays, gameCount: games.length };
-  }
-
-  r.add("GET", "/api/groups/:id/tab", (c) => {
-    membership(c.params.id!, me(c));
-    const { nets, pays, tabPays, gameCount } = tabData(c.params.id!);
-    const users = new Map(all<Row>("SELECT id, display_name, deleted_at FROM users WHERE id IN (SELECT user_id FROM group_members WHERE group_id = ?) OR id IN (SELECT pid FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE g.group_id = ?)", c.params.id, c.params.id)
-      .map((u) => [u.id as string, u.deleted_at ? "Deleted player" : (u.display_name as string)]));
-    return {
-      gameCount,
-      balances: tabBalances(nets, tabPays).map((b) => ({ ...b, name: users.get(b.playerId) ?? "Player" })),
-      payments: pays.map(paymentRow),
-      plan: outstandingTabPlan(nets, tabPays),
-    };
-  });
-
-  r.add("POST", "/api/groups/:id/tab/settle", (c) => {
-    membership(c.params.id!, me(c));
-    const grp = get<Row>("SELECT * FROM groups WHERE id = ?", c.params.id)!;
-    const { nets, tabPays } = tabData(c.params.id!);
-    if (tabPays.some((p) => p.status !== "confirmed_received")) throw bad("Finish the open tab payments first.");
-    const plan = outstandingTabPlan(nets, tabPays);
-    if (!plan.length) throw bad("Everyone is square. Nothing to settle.");
-    const names = new Map(all<Row>("SELECT id, display_name FROM users").map((u) => [u.id as string, { user: u.id as string, name: u.display_name as string }]));
-    tx(db, () => {
-      insertPayments(grp.id as string, null, grp.currency as string, plan, names);
-      for (const p of plan) notify(p.fromPlayerId, `Time to settle the ${grp.name} tab: you owe ${names.get(p.toPlayerId)!.name} ${money(p.amountCents, grp.currency as string)}.`, "#/payments");
-      bump(grp.id as string);
-    });
-    return { payments: plan.length };
+  r.add("POST", "/api/transfers/:id", (c) => {
+    const t = get<Row>("SELECT * FROM transfers WHERE id = ?", c.params.id);
+    if (!t) throw notFound("Transfer not found.");
+    const { ro } = roomAccess(t.room_id as string, me(c));
+    const host = ro.host_id === me(c);
+    const payer = t.from_user === me(c) || (!t.from_user && host);
+    const receiver = t.to_user === me(c) || (!t.to_user && host);
+    const action = oneOf(c.body.action, "action", ["sent", "received", "undo"] as const);
+    let status: string;
+    if (action === "sent") {
+      if (!payer) throw forbidden("Only the person paying can mark it sent.");
+      if (t.status !== "unpaid") throw bad("Already marked.");
+      status = "sent";
+    } else if (action === "received") {
+      if (!receiver) throw forbidden("Only the person getting paid can confirm it arrived.");
+      if (t.status === "received") throw bad("Already confirmed.");
+      status = "received";
+    } else if (t.status === "received" && receiver) status = "sent";
+    else if (t.status === "sent" && payer) status = "unpaid";
+    else throw bad("Nothing to undo.");
+    const now = iso();
+    run("UPDATE transfers SET status = ?, sent_at = ?, received_at = ? WHERE id = ?", status,
+      status === "unpaid" ? null : ((t.sent_at as string) ?? now), status === "received" ? now : null, t.id);
+    bump(t.room_id as string);
+    return { status, amount: money(t.amount_cents as number, t.currency as string) };
   });
 
   // ---------------------------------------------------------------- learning

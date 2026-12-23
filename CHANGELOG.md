@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 (2026-12-23): Simpler web app: friends, game rooms, group leaderboards, odds
+### Changed
+- `apps/web` rebuilt around five tabs: Games, Friends, Groups, Learn, Odds. Old groups/games/Pay hub/notifications replaced
+  (the database drops the old tables once when it upgrades to schema version 2).
+### Added
+- Game rooms with settings chosen before creation (buy-in, chips per buy-in, rebuy limit, blinds, currency, settle mode), join by code,
+  rebuy log, host ends game, players submit chip counts, auto-settle when counts add up, recount or "settle anyway" when they don't.
+  Buy-ins and chip counts are append-only and frozen once settled (SQLite triggers).
+- `packages/core/smartSettle`: exact chip payouts (largest remainder) and an exact minimum-transfer settlement (zero-sum subset search,
+  up to 16 players, greedy above that), or settle through the host.
+- `packages/core/poker/odds`: fast 7-card evaluator, exact heads-up equity on flop/turn/river, Monte Carlo with 95% margin otherwise,
+  outs with next-card and by-river chances, final-hand distribution. Runs in a Web Worker in the browser.
+- Friends (requests, accept, decline, remove), groups of friends with a P/L leaderboard.
+- Tests: 15 new core tests, web API suite rewritten (23 tests).
+
 ## 0.4.0 (2026-12-06): Web app with accounts, payments hub, poker school and trainer
 ### Added
 - `apps/web`: installable web app (PWA) with a Node server and SQLite (`node:sqlite`, no new runtime dependencies).

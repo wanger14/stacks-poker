@@ -7,7 +7,7 @@ It's a ledger, stats and social app only: it never holds or moves money.
 - Build plan & open questions: [`docs/PLAN.md`](docs/PLAN.md)
 - Conventions: [`CLAUDE.md`](CLAUDE.md)
 
-## Run the web app (accounts, games, payments, lessons, trainer)
+## Run the web app (friends, game rooms, groups, lessons, odds)
 
 `apps/web` is a full installable web app with its own small Node server and a SQLite file. No outside services are needed.
 Accounts need only an email, a username and a password.
@@ -23,13 +23,19 @@ and `pnpm --filter @poker/web dev` in another (Vite proxies `/api` to port 8787)
 Settings (see `apps/web/.env.example`): `PORT`, `STACKS_DB` (database file), `NODE_ENV=production` (secure cookies, needs HTTPS),
 `TRUST_PROXY=1` (behind a reverse proxy). Needs Node 22.5+ (built-in `node:sqlite`).
 
-What's in it:
-- Launch page with sign-up / log-in; nothing else is reachable while signed out. Passwords are hashed with scrypt; sessions are HttpOnly cookies.
-- Groups with invite links, live games (buy-ins, rebuys, cash-out by amount or chip count, undo by correction, gap split/assign), confirmations and verification.
-- Pay: per-person payment methods (Interac e-Transfer, PayPal.me, Wise, Cash App, Venmo, Zelle, cash) with copy-ready amount and memo,
-  "I sent it" / "Got it", reminders (1 a day, 3 max), a running group tab, and time-to-pay stats. Stacks never moves money.
-- Poker school: 15 beginner lessons with quizzes, plus a 46-word glossary.
-- Trainer: six scenario drills and a practice table against three bot styles, with a coach that shows equity vs pot odds and grades each decision.
+What's in it (five tabs):
+- **Games:** create a game room with its settings fixed up front (buy-in, chips per buy-in, rebuy limit, optional blinds, currency,
+  settle mode), invite friends or group members, add guests, join by 6-letter code. Log rebuys during play. When the host ends the game
+  everyone enters their own chip count (the host enters guests'). Once every count is in and the chips add up, the room settles itself:
+  payouts are shared by chip count, exact to the cent, and Stacks finds the fewest possible e-Transfers (exact search, not a guess).
+  If the chips don't add up, the host recounts or settles anyway with the difference shared by stack size. Each transfer shows the
+  receiver's e-Transfer email with copy buttons, then "I sent it" / "Got it". Stacks never moves money.
+- **Friends:** add by username; requests to accept or decline.
+- **Groups:** your regular table. Every settled game in the group feeds its profit/loss leaderboard.
+- **Learn:** 15 beginner lessons with quizzes and a glossary; the trainer is linked from there.
+- **Odds:** pick your two cards and the flop (and optionally turn/river) and the number of opponents. Heads-up after the flop the
+  win/tie/lose chance is exact (all 1,070,190 showdowns counted); otherwise it's a simulation with a 95% margin. Also shows outs,
+  the chance of hitting them, and the chance of finishing with each hand type.
 
 ## Run it on your phone
 1. Install Node 22+, pnpm (`npm i -g pnpm`), and the **Expo Go** app on your phone.

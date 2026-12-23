@@ -53,6 +53,9 @@ The same `packages/core` code runs on the phone (instant previews, offline) and 
 Installable web app in `apps/web` with its own accounts (email, username, password), groups, live games, Pay hub with group tab,
 poker school (15 lessons) and trainer (drills + practice table with coach). Stands in for Supabase until the mobile backend is live.
 
+### Web app simplified (0.5.0) ✅
+Five tabs: Games (rooms with up-front settings, chip counts, fewest-transfer settle), Friends, Groups (P/L leaderboard), Learn, Odds.
+
 ### Phase 3: Rooms, chat, scheduling, feed ⬜
 - Room CRUD, roles, invite link/QR (`join_room(code)` RPC already exists).
 - Realtime chat with system messages; scheduling + RSVP + waitlist + calendar export; feed cards.

@@ -9,7 +9,8 @@ It NEVER holds, moves or processes money, never takes a rake, has no wagering, c
 ## Stack
 - `apps/web`: the installable web app. `server/` is a plain Node HTTP server + `node:sqlite` (routes in `server/routes.ts`, schema and
   append-only triggers in `server/db.ts`); `src/` is a vanilla TypeScript client (`h()` DOM helper, text nodes only, no innerHTML with data).
-  The server is the authority for every write and uses core for all money rules.
+  The server is the authority for every write and uses core for all money rules. Model: friends → groups → game rooms
+  (settings fixed at creation; buy-ins and chip counts append-only, frozen once settled) → transfers. Group leaderboards use settled rooms only.
 - `apps/mobile`: Expo SDK 58, React Native 0.88, TypeScript, Expo Router (file-based routes in `app/`).
 - `packages/core`: pure TypeScript domain logic: money, ledger, verification, anti-gaming flags, settlement, stats, scores, rankings, hand evaluator, demo data. **No React Native imports, no network, no `Date.now()` inside logic** (pass `now` in).
 - `supabase/`: SQL migrations (schema + RLS), tests, later Edge Functions and seed.

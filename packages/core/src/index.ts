@@ -20,3 +20,5 @@ export * from "./poker/equity";
 export * from "./poker/table";
 export * from "./poker/coach";
 export * from "./payments";
+export * from "./smartSettle";
+export * from "./poker/odds";

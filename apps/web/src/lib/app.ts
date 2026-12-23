@@ -4,10 +4,8 @@ import { flat, h, type Kids } from "./dom";
 
 export interface Me {
   user: { id: string; username: string; displayName: string; email: string };
-  groups: { id: string; name: string; currency: string; role: string }[];
-  unread: number;
-  openPayments: number;
-  methods: { kind: string; handle: string; autodeposit: boolean; preferred: boolean }[];
+  etransfer: { handle: string; autodeposit: boolean } | null;
+  counts: { friendRequests: number; toPay: number; toConfirm: number; chipsNeeded: number };
 }
 
 export const S = {
@@ -202,23 +200,23 @@ export function go(path: string) {
   location.hash = "#/" + path;
 }
 
-/** Poll a group's version and refresh its data when someone else changes it. */
+/** Poll a game room's version and refresh its data when someone else changes it. Pass undefined to stop. */
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let pollKey = "";
-export function watchGroup(groupId: string | undefined, onChange: () => void) {
-  const key = groupId ?? "";
+export function watchRoom(roomId: string | undefined, onChange: () => void) {
+  const key = roomId ?? "";
   if (key === pollKey) return;
   pollKey = key;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = undefined;
-  if (!groupId) return;
+  if (!roomId) return;
   let last = -1;
   pollTimer = setInterval(async () => {
     if (document.hidden || !S.me) return;
     try {
-      const { version } = await api<{ version: number }>("GET", `/api/groups/${groupId}/version`);
+      const { version } = await api<{ version: number }>("GET", `/api/rooms/${roomId}/version`);
       if (last !== -1 && version !== last) onChange();
       last = version;
     } catch { /* offline: try again next tick */ }
-  }, 4000);
+  }, 3000);
 }

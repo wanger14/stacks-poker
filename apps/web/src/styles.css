@@ -201,3 +201,22 @@ button.playerrow { display: flex; align-items: center; gap: 10px; width: 100%; b
 .dot.on { background: var(--accent); }
 .item.unread { font-weight: 600; }
 details > summary { cursor: pointer; min-height: 32px; }
+
+/* ---- rooms, odds */
+.roomcode { font-size: 24px; letter-spacing: .16em; font-weight: 850; }
+ol.steps { padding-left: 20px; } ol.steps li { margin: 8px 0; }
+table.board tr.me td { background: var(--accent-soft); }
+.slot { width: 50px; height: 68px; border-radius: 8px; border: 2px dashed rgba(255,255,255,.45); background: rgba(0,0,0,.12); padding: 0; display: grid; place-items: center; color: rgba(255,255,255,.8); min-height: 0; }
+.slot.active { border: 2px solid #ffd76a; box-shadow: 0 0 0 3px rgba(255,215,106,.25); }
+.slot .pc.lg { width: 46px; height: 64px; }
+.slot-empty { font-size: 10px; white-space: pre-line; line-height: 1.2; text-align: center; }
+.board-gap { width: 6px; }
+.pickrow { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 3px; margin: 3px 0; }
+button.pick { min-height: 40px; padding: 2px 0; font-size: 13px; font-weight: 750; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; background: #fff; color: #1d1d1f; border: 1px solid var(--line); }
+button.pick.red { color: var(--card-red); }
+button.pick:disabled { opacity: .2; }
+.oddsbar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--surface-2); margin-top: 8px; }
+.oddsbar i { display: block; height: 100%; }
+.oddsbar i.win { background: var(--good); } .oddsbar i.tie { background: var(--warn); } .oddsbar i.lose { background: var(--bad); }
+.distrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+@media (max-width: 400px) { button.pick { font-size: 11px; min-height: 36px; } .slot { width: 44px; height: 62px; } }
