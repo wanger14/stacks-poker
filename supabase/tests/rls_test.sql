@@ -135,7 +135,7 @@ end $$;
 -- Rooms with history can't be deleted
 do $$ begin
   begin delete from rooms where true; raise exception 'room with games deleted';
-  exception when foreign_key_violation then null; end;
+  exception when foreign_key_violation or restrict_violation then null; end;  -- PG 18+ reports RESTRICT as 23001
 end $$;
 
 
