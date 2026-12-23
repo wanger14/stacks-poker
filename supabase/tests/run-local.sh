@@ -11,7 +11,10 @@ trap '"$BIN/pg_ctl" -D "$DATA" stop -m immediate >/dev/null 2>&1 || true; rm -rf
 "$BIN/initdb" -D "$DATA" -U postgres >/dev/null 2>&1
 "$BIN/pg_ctl" -D "$DATA" -o "-p $PORT -k $DATA" -l "$DATA/log" start >/dev/null
 PSQL=(psql -h "$DATA" -p "$PORT" -U postgres -v ON_ERROR_STOP=1 -q -o /dev/null)
-for t in "$HERE"/*_test.sql; do
+shopt -s nullglob
+tests=("$HERE"/*_test.sql)
+[ ${#tests[@]} -gt 0 ] || { echo "No *_test.sql files found in $HERE (can this user read it?)" >&2; exit 1; }
+for t in "${tests[@]}"; do
   db="t_$(basename "$t" .sql)"
   "${PSQL[@]}" -c "create database $db"
   "${PSQL[@]}" -d "$db" -f "$HERE/auth_stub.sql"

@@ -21,5 +21,6 @@ jobs:
       - name: Database migrations + RLS tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql >/dev/null
-          sudo chown -R postgres:postgres supabase
-          sudo -u postgres bash supabase/tests/run-local.sh  # uses the newest installed Postgres (15+)
+          # The postgres user can't read the runner's home, so run from a copy in /tmp.
+          cp -r supabase /tmp/supabase && sudo chown -R postgres:postgres /tmp/supabase
+          sudo -u postgres bash /tmp/supabase/tests/run-local.sh  # uses the newest installed Postgres (15+)
