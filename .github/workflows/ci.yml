@@ -22,4 +22,4 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql >/dev/null
           sudo chown -R postgres:postgres supabase
-          sudo -u postgres supabase/tests/run-local.sh  # uses the newest installed Postgres (15+)
+          sudo -u postgres bash supabase/tests/run-local.sh  # uses the newest installed Postgres (15+)
