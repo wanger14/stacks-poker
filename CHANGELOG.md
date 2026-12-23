@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 (2026-12-23): Share from your own computer
+### Added
+- `pnpm --filter @poker/web share`: runs the app on 127.0.0.1 behind a free Cloudflare Tunnel and prints the public link
+  (optional named tunnel via `TUNNEL_TOKEN` for a fixed link).
+- Server: `HOST` setting; with `TRUST_PROXY=1` it uses `cf-connecting-ip`/`x-forwarded-for` for rate limits, accepts
+  `x-forwarded-host` in the cross-site check, and marks cookies Secure (plus HSTS) for HTTPS visitors. 4 new tests.
+
 ## 0.5.0 (2026-12-23): Simpler web app: friends, game rooms, group leaderboards, odds
 ### Changed
 - `apps/web` rebuilt around five tabs: Games, Friends, Groups, Learn, Odds. Old groups/games/Pay hub/notifications replaced

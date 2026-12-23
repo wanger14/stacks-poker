@@ -39,7 +39,10 @@ export function createApp(opts: AppOptions): { server: Server; db: DB } {
 
   const server = createServer(async (req, res) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
-    if (secure) res.setHeader("strict-transport-security", "max-age=31536000; includeSubDomains");
+    // Behind a tunnel or reverse proxy, the proxy tells us the visitor's real address, host and scheme.
+    const proxied = (name: string) => (opts.trustProxy ? String(req.headers[name] ?? "").split(",")[0]!.trim() : "");
+    const viaHttps = secure || proxied("x-forwarded-proto") === "https";
+    if (viaHttps) res.setHeader("strict-transport-security", "max-age=31536000; includeSubDomains");
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
       if (url.pathname.startsWith("/api/")) {
@@ -48,18 +51,19 @@ export function createApp(opts: AppOptions): { server: Server; db: DB } {
           // CSRF guard: browsers can't send this header cross-site without a CORS preflight we never allow.
           if (req.headers["x-stacks"] !== "1") throw new HttpError(403, "Missing request header.");
           const origin = req.headers.origin;
-          if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, "Cross-site request blocked.");
+          const hosts = [req.headers.host, proxied("x-forwarded-host")].filter(Boolean);
+          if (origin && !hosts.includes(new URL(origin).host)) throw new HttpError(403, "Cross-site request blocked.");
         }
         const match = router.match(method, url.pathname);
         if (!match) throw new HttpError(404, "Not found.");
         const cookies = parseCookies(req.headers.cookie);
-        const forwarded = opts.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",")[0]!.trim() : "";
+        const forwarded = proxied("cf-connecting-ip") || proxied("x-forwarded-for");
         const ctx: Ctx = {
           req, res, params: match.params, query: url.searchParams, body: await readJson(req), cookies,
           ip: forwarded || req.socket.remoteAddress || "unknown",
           setCookie: (name, value, o) => {
             const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${o.maxAge}`];
-            if (o.secure) parts.push("Secure");
+            if (o.secure || viaHttps) parts.push("Secure");
             res.appendHeader("set-cookie", parts.join("; "));
           },
         };

@@ -23,6 +23,25 @@ and `pnpm --filter @poker/web dev` in another (Vite proxies `/api` to port 8787)
 Settings (see `apps/web/.env.example`): `PORT`, `STACKS_DB` (database file), `NODE_ENV=production` (secure cookies, needs HTTPS),
 `TRUST_PROXY=1` (behind a reverse proxy). Needs Node 22.5+ (built-in `node:sqlite`).
 
+### Share it with friends from your computer (free)
+
+Your computer runs the app and a free [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
+gives it a public `https://` link. No account or domain needed.
+
+1. Install `cloudflared` once: macOS `brew install cloudflared`; Windows `winget install --id Cloudflare.cloudflared`
+   (then open a new terminal); Linux: [downloads](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/).
+2. From the repo folder:
+   ```bash
+   pnpm --filter @poker/web share
+   ```
+3. Send friends the `https://….trycloudflare.com` link it prints. They can add it to their home screen like an app.
+
+Keep the window open and the computer awake (on a Mac, run `caffeinate -i pnpm --filter @poker/web share`). Ctrl+C stops it.
+The free link changes every time you start it. For a link that never changes, add a domain to a free Cloudflare account, create a
+named tunnel pointing at `http://127.0.0.1:8787`, and run `TUNNEL_TOKEN=<token> STACKS_URL=https://your.domain pnpm --filter @poker/web share`.
+The app only listens on your computer (`HOST=127.0.0.1`); everything else comes in through the tunnel.
+All accounts and games live in `apps/web/data/stacks.db`: copy that file somewhere safe now and then.
+
 What's in it (five tabs):
 - **Games:** create a game room with its settings fixed up front (buy-in, chips per buy-in, rebuy limit, optional blinds, currency,
   settle mode), invite friends or group members, add guests, join by 6-letter code. Log rebuys during play. When the host ends the game

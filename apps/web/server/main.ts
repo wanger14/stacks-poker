@@ -16,4 +16,6 @@ const { server } = createApp({
   secureCookies: production,
   trustProxy: process.env.TRUST_PROXY === "1",
 });
-server.listen(port, () => console.log(`Stacks running on http://localhost:${port} (db: ${dbFile})`));
+// HOST=127.0.0.1 keeps the server private to this computer (used when sharing through a tunnel).
+const host = process.env.HOST || undefined;
+server.listen(port, host, () => console.log(`Stacks running on http://localhost:${port} (db: ${dbFile})`));

@@ -9,7 +9,8 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "lint": "eslint server src test",
-    "test": "vitest run"
+    "test": "vitest run",
+    "share": "pnpm build && node scripts/share.mjs"
   },
   "dependencies": {
     "@poker/core": "workspace:*"
